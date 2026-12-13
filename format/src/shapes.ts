@@ -1,9 +1,10 @@
 // The shapes from their files, given as data, and three answers (format/README.md says each one):
-//   1. checkEntry: does this entry fit?
+//   1. checkEntry: does this entry fit? And checkAnswer: does this one answer fit its field?
 //   2. match: do these two answers of one field match?
 //   3. ask: what does this market ask this role, and what does People ask?
 // And two that need no file: checkHandshake, is this a handshake; and checkMessage, does this
-// message's body fit?
+// message's body fit? No check throws, whatever it is given: each answers null or why. match and ask
+// throw only on the program's own mistake, each in its own words.
 // Both entries use it: index.ts reads the files from a checkout, browser.ts takes them from a page. It
 // imports nothing and makes no code from strings, so it runs where a content security policy forbids
 // eval. Time zones are read through Intl, which every runtime has. Words for a screen, such as how an
@@ -244,6 +245,14 @@ export type Shapes = {
    */
   checkEntry(label: string, kind: string, body: unknown, files?: unknown): string | null
   /**
+   * Why `answer` is not one answer of `field`, as ask gives it, in a `kind` entry, a listing unless said, or
+   * null when it is: in the words checkEntry uses for one answer of that field. Its type, and what a name
+   * the format knows takes: a listing's title and spots, a review's score. Never several, when, a role's
+   * rules, or whether a photo names one of the entry's files: those are the entry's. For a form checking an
+   * answer as a person types it, and an index checking a search filter before match.
+   */
+  checkAnswer(field: Named, answer: unknown, kind?: string): string | null
+  /**
    * The fields a profile labelled `label` answers in a `kind` entry, a listing unless said, in order, each
    * with its type, its rules and its words, fallbacks applied. Never what the app attaches: a subject, a
    * listing or a handshake. Throws on a label or a kind that is not one, or a kind that does not fit in that
@@ -251,10 +260,11 @@ export type Shapes = {
    */
   ask(label: string, kind?: string): Asked[]
   /**
-   * Whether two answers of `field`, ones that fit, match, as format/README.md says for each type. `field` holds its
-   * name, as ask gives it, since spots is known by its name; without one, match throws. `a` is the offer's and `b`
-   * the request's, for a price and for spots. An answer left out matches anything. It compares one field: how
-   * fields combine is each index's choice.
+   * Whether two answers of `field` match, as format/README.md says for each type. `field` holds its name, as
+   * ask gives it, since spots is known by its name; without one, match throws. `a` is the offer's and `b` the
+   * request's, for a price and for spots. An answer left out matches anything; one that does not fit, as
+   * checkAnswer says, or more answers than the field takes, nothing. It compares one field: how fields combine
+   * is each index's choice.
    */
   match(field: Named, a: unknown, b: unknown, options?: Options): boolean
 }
@@ -334,23 +344,30 @@ const todayOf = (options?: Options): number => {
     return date.getTime() / DAY_MS
   }
   const n = dayNumber(options.today)
-  if (Number.isNaN(n)) throw new Error(`today is ${JSON.stringify(options.today)}, and takes a day as YYYY-MM-DD`)
+  // Printed only as text: JSON.stringify throws on a bigint.
+  if (Number.isNaN(n)) throw new Error(typeof options.today === 'string' ? `today is ${JSON.stringify(options.today)}, and takes a day as YYYY-MM-DD` : 'today takes a day as YYYY-MM-DD')
   return n
 }
 
-const formats = new Map<string, Intl.DateTimeFormat | null>()
+/**
+ * A formatter for each zone this runtime knows, by its name in lower case, which Intl reads alike: text
+ * that is no zone is never kept, and every spelling of one shares one, so whatever text comes, the cache
+ * holds no more than the runtime's list of zones.
+ */
+const formats = new Map<string, Intl.DateTimeFormat>()
 /** A formatter that gives the wall clock in `zone`, or null for a zone this runtime does not know. */
 const clock = (zone: string): Intl.DateTimeFormat | null => {
-  if (!formats.has(zone)) {
-    let format: Intl.DateTimeFormat | null = null
+  const name = zone.toLowerCase()
+  let format = formats.get(name)
+  if (format === undefined) {
     try {
-      format = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+      format = new Intl.DateTimeFormat('en-US', { timeZone: name, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
     } catch {
-      format = null
+      return null
     }
-    formats.set(zone, format)
+    formats.set(name, format)
   }
-  return formats.get(zone)!
+  return format
 }
 /** Whether a zone is a name, never an offset, that this runtime's time zone database knows. */
 const isZone = (zone: unknown): zone is string => typeof zone === 'string' && ZONE.test(zone) && clock(zone) !== null
@@ -374,6 +391,14 @@ const moment = (zone: string, n: number, minutes: number): number => {
   const fits = [before, after].filter((offset) => offsetAt(zone, local - offset * 60_000) === offset)
   return local - (fits.length ? Math.max(...fits) : before) * 60_000
 }
+
+/**
+ * The most answers a field with several takes: match pairs each of one side's with each of the other's,
+ * so a listing of thousands would hold every search that reads it. A choice takes each of its values
+ * once at most, which may be more, such as every country a seller ships to: two choices compare at once.
+ */
+const MOST = 50
+const mostOf = (field: Field, lists: Lists) => (field.type === 'choice' ? valuesOf(field, lists).length : MOST)
 
 /** One answer of a field, as its type writes it. */
 const fitsOne = (field: Field, v: unknown, lists: Lists): boolean => {
@@ -426,7 +451,8 @@ const isDate = (v: unknown): boolean => {
     if (has(v, 'from') || has(v, 'to') || has(v, 'every') || Number.isNaN(dayNumber(v.on))) return false
   } else {
     const every = has(v, 'every')
-    if (every && !(Array.isArray(v.every) && v.every.length > 0 && distinct(v.every) && v.every.every((d) => (WEEKDAYS as readonly unknown[]).includes(d)))) return false
+    // Weekdays first, so distinct compares only text.
+    if (every && !(Array.isArray(v.every) && v.every.length > 0 && v.every.every((d) => (WEEKDAYS as readonly unknown[]).includes(d)) && distinct(v.every))) return false
     const [from, to] = [every && !has(v, 'from') ? -Infinity : dayNumber(v.from), every && !has(v, 'to') ? Infinity : dayNumber(v.to)]
     if (Number.isNaN(from) || Number.isNaN(to) || from > to) return false
   }
@@ -480,7 +506,7 @@ const takes = (field: Field, each = false): string => {
         return 'a web address, starting with https:// or http://'
     }
   })()
-  const list = `a list of one or more, each different, each ${one}`
+  const list = `a list of ${field.type === 'choice' ? 'one or more' : `one to ${MOST}`}, each different, each ${one}`
   if (Array.isArray(field.several)) return `from ${or(field.several)}, ${list}; from any other role, ${one}`
   return field.several ? list : one
 }
@@ -581,7 +607,9 @@ const signedValue = (bytes: Uint8Array): { [key: string]: unknown } | string => 
   } catch {
     value = undefined
   }
-  return isObject(value) && canonical(value) === text ? value : 'its text an object in canonical JSON, as hosts writes an entry\'s'
+  // Depth first, as hosts' parseCanonical checks it: canonical walks the whole value, and text nested
+  // thousands deep would run it out of stack. hosts writes none deeper.
+  return isObject(value) && !tooDeep(value, 0) && canonical(value) === text ? value : 'its text an object in canonical JSON, as hosts writes an entry\'s'
 }
 /** The keys of a handshake's text, and nothing else: its own, handshake, keeps it apart from an entry (path), an item (address) and a request (request). */
 const HANDSHAKE_KEYS = ['v', 'folder', 'key', 'time', HANDSHAKE]
@@ -627,8 +655,8 @@ const LONE = /[\uD800-\uDFFF]/u
 /**
  * Whether `v` is JSON as hosts narrows it, which hosts refuses to store otherwise: text with no half of a
  * surrogate pair alone, whole numbers within 2^53, lists with no holes, plain objects with keys as hosts
- * spells them; never undefined or anything else. hosts also stops at 16 deep, which no entry's answer
- * reaches, and a message's body may: tooDeep checks that first.
+ * spells them; never undefined or anything else. hosts also stops at 16 deep, which no answer that fits
+ * reaches, and a handshake not yet read or a message's body may: tooDeep checks that first, so this walk ends.
  */
 const isNarrow = (v: unknown): boolean => {
   if (v === null || typeof v === 'boolean') return true
@@ -649,6 +677,27 @@ const MAX_DEPTH = 16
  */
 const tooDeep = (v: unknown, depth: number): boolean =>
   depth > MAX_DEPTH || (typeof v === 'object' && v !== null && Object.values(v).some((inner) => tooDeep(inner, depth + 1)))
+
+/** Why `kind` is not a kind of entry, or null: without printing it when it is not text, which a template cannot. */
+const kindWrong = (kind: unknown): string | null =>
+  (KINDS as readonly unknown[]).includes(kind) ? null : `${typeof kind === 'string' ? `${kind} is not a kind of entry` : 'the kind is not text'}: the kinds are ${or([...KINDS], 'and')}`
+/**
+ * Why `v` is not one answer of `field` in a `kind` entry, or null, in checkEntry's words for one answer: a
+ * name the format knows takes what it says, any other field its type; then JSON as hosts stores it. Never
+ * several, when or roles, which are an entry's, nor whether a photo names one of its files. `field` holds
+ * its name, and `each` where ask gives it.
+ */
+const answerWrong = (kind: Kind, field: Named & { each?: boolean }, v: unknown, lists: Lists): string | null => {
+  const means = meansOf(kind, field.name)
+  if (means) {
+    if (typeof v !== 'string' || !means.fits.test(v)) return `${field.name} takes ${means.takes}`
+  } else if (!fitsOne(field, v, lists)) {
+    const { several: _several, ...one } = field
+    return `${field.name} takes ${takes(one, field.each === true)}`
+  }
+  // An answer that fits is a few keys deep at most, so this walk ends.
+  return isNarrow(v) ? null : `${field.name} is not ${NARROW}`
+}
 
 // What a message's body holds: conversations signs a message, { v, address, folder, key, time, body,
 // files? }, with any body; this says what two apps put in it, so each reads the other's.
@@ -801,19 +850,18 @@ export function fromFiles({ directory, labels, lists, markets: given }: Files): 
    * The profile a label names and the kind, or why the label or the kind is not one, or the kind does not
    * fit in that profile. People, PEOPLE, has no market and no role.
    */
-  const named = (label: string, kind: string): { market?: Market; role: string; kind: Kind } | string => {
-    const isKind = (KINDS as readonly string[]).includes(kind)
-    const notKind = `${kind} is not a kind of entry: the kinds are ${or([...KINDS], 'and')}`
-    if (label === PEOPLE) return !isKind ? notKind : (MARKET_ONLY[kind as Kind] ?? { role: '', kind: kind as Kind })
-    const parts = typeof label === 'string' ? label.split('/') : []
+  const named = (label: unknown, kind: unknown): { market?: Market; role: string; kind: Kind } | string => {
+    // Neither is printed unless it is text: a template throws on a symbol or an object with no prototype.
+    if (typeof label !== 'string') return `the label is not text: ${PEOPLE}, or <market>/<role>`
+    if (label === PEOPLE) return kindWrong(kind) ?? MARKET_ONLY[kind as Kind] ?? { role: '', kind: kind as Kind }
+    const parts = label.split('/')
     if (parts.length !== 2) return `${label} is not a label: ${PEOPLE}, or <market>/<role>`
     const [name, role] = parts as [string, string]
     const market = markets.get(name)
     if (!market) return `${name} is not a market in the directory`
     const roles = market.roles.map((r) => r.role)
     if (!roles.includes(role)) return `${role} is not a role in ${name}: its roles are ${roles.join(', ')}`
-    if (!isKind) return notKind
-    return PEOPLE_ONLY[kind as Kind] ?? { market, role, kind: kind as Kind }
+    return kindWrong(kind) ?? PEOPLE_ONLY[kind as Kind] ?? { market, role, kind: kind as Kind }
   }
   /** Whether a listing by `role` may hold spots, and so its price is for one spot. */
   const holdsSpots = (market: Market, role: string): boolean => {
@@ -859,14 +907,27 @@ export function fromFiles({ directory, labels, lists, markets: given }: Files): 
           if (typeof value !== 'string' || !means.fits.test(value)) return `${key} takes ${means.takes}`
           continue
         }
+        // How many before reading any, then each answer's type before distinct compares them: distinct
+        // walks a whole answer, and one that fits is a few keys deep at most.
         const answers = field.several === true ? value : [value]
-        if (!Array.isArray(answers) || answers.length === 0 || !distinct(answers) || !answers.every((v) => fitsOne(field, v, lists))) return `${key} takes ${takes(field, each)}`
+        if (!Array.isArray(answers) || answers.length === 0 || answers.length > mostOf(field, lists) || !answers.every((v) => fitsOne(field, v, lists)) || !distinct(answers)) {
+          return `${key} takes ${takes(field, each)}`
+        }
         if (field.type === 'photo' && !answers.every((sha256) => fileNames.includes(sha256))) return `${key} names a file the entry does not name`
       }
       // What hosts refuses to store and a field's own check lets through: a hole in a list, half of a
       // surrogate pair alone, an end left undefined. hosts checks an entry's path and its files; this, its body.
-      for (const [key, value] of Object.entries(body)) if (!isNarrow(value)) return `${key} is not ${NARROW}`
+      // Depth first, as checkMessage does: a handshake is read nowhere before this, and may be any value.
+      for (const [key, value] of Object.entries(body)) if (tooDeep(value, FIELD_DEPTH) || !isNarrow(value)) return `${key} is not ${NARROW}`
       return has(body, HANDSHAKE) && ATTACHED[kind].includes(HANDSHAKE) ? handshakeWrong(body[HANDSHAKE], body.subject) : null
+    },
+
+    checkAnswer(field, answer, kind = 'listing') {
+      // The field is the program's, as ask gives it: past its name and type, it is read as a market's is.
+      if (!isObject(field) || typeof field.name !== 'string' || !(FIELD_TYPES as readonly unknown[]).includes(field.type)) {
+        return 'checkAnswer takes a field as ask gives it: with its name, and one of the eight types'
+      }
+      return kindWrong(kind) ?? answerWrong(kind as Kind, field as Named, answer, lists)
     },
 
     ask(label, kindName = 'listing') {
@@ -913,6 +974,14 @@ export function fromFiles({ directory, labels, lists, markets: given }: Files): 
     match(field, a, b, options) {
       if (typeof field?.name !== 'string') throw new Error('match takes a field with its name, as ask gives it')
       if (a === undefined || b === undefined) return true
+      // Spots and a price are one answer on each side. A field several for some roles only holds one answer
+      // from the others: each side of any other is a list either way.
+      const one = field.name === SPOTS || field.type === 'price'
+      const [xs, ys] = one ? [[a], [b]] : [listOf(a), listOf(b)]
+      // An answer that does not fit, as checkAnswer says, matches nothing, and nor do more than the field
+      // takes, counted first: what follows reads each as its type writes it.
+      const most = mostOf(field, lists)
+      if (xs.length > most || ys.length > most || ![...xs, ...ys].every((v) => answerWrong('listing', field, v, lists) === null)) return false
       // Spots: the offer's are at least the request's.
       if (field.name === SPOTS) return Number(a) >= Number(b)
       if (field.type === 'price') {
@@ -920,8 +989,6 @@ export function fromFiles({ directory, labels, lists, markets: given }: Files): 
         const [offer, request] = [a as PriceValue, b as PriceValue]
         return offer.currency !== request.currency || offer.per !== request.per || Number(offer.amount) <= Number(request.amount)
       }
-      // A field several for some roles only holds one answer from the others: each side is a list either way.
-      const [xs, ys] = [listOf(a), listOf(b)]
       const today = field.type === 'date' ? todayOf(options) : 0
       const meet = (x: unknown, y: unknown): boolean => {
         switch (field.type) {

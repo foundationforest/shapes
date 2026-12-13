@@ -2,7 +2,7 @@
   "name": "@foundationforest/shapes",
   "version": "0.0.0",
   "private": true,
-  "description": "The Forest shapes: the directory, with People, every label there has ever been, the shared lists and each market file, and the answers every program shares: checkEntry, whether an entry fits; checkMessage, whether a message's body fits; match, whether two answers of one field match; and ask, what a market asks a role, and what People asks. The package reads them from a shapes checkout; its browser entry takes the same files as data, and runs no code made from strings. check.sh checks every market file, and writes directory.json, directory.md and labels.json from them.",
+  "description": "The Forest shapes: the directory, with People, every label there has ever been, the shared lists and each market file, and the answers every program shares: checkEntry, whether an entry fits; checkAnswer, whether one answer fits its field; checkMessage, whether a message's body fits; match, whether two answers of one field match; and ask, what a market asks a role, and what People asks. The package reads them from a shapes checkout; its browser entry takes the same files as data, and runs no code made from strings. check.sh checks every market file, and writes directory.json, directory.md and labels.json from them.",
   "license": "CC0-1.0",
   "type": "module",
   "engines": {
