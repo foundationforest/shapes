@@ -11,9 +11,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { checkHandshake as checkGiven, checkMessage as messageGiven, labelOf as labelGiven, loadShapes as loadGiven, previewOf as previewGiven, valuesOf as valuesGiven, type Files } from '../src/browser.ts'
-import { HANDSHAKE, PEOPLE, SHARED, checkHandshake, checkMessage, labelOf, loadShapes, nameWords, previewOf, valuesOf, type Shapes, type Market, type Directory, type Named } from '../src/index.ts'
+import { HANDSHAKE, PEOPLE, SHARED, checkHandshake, checkMessage, labelOf, loadShapes, nameWords, previewOf, valuesOf, type Shapes, type Market, type Directory, type Named, type Options } from '../src/index.ts'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const json = (path: string) => JSON.parse(readFileSync(join(ROOT, path), 'utf8'))
@@ -37,7 +37,7 @@ writeFileSync(join(checkout, 'markets/knitting.json'), JSON.stringify(knitting))
 const shapes = loadShapes(checkout)
 const browser = loadGiven(given)
 
-type Method = 'checkEntry' | 'ask' | 'match'
+type Method = 'checkEntry' | 'checkAnswer' | 'ask' | 'match'
 /** Every call the tests make on both entries, for the last tests to make again. */
 const calls: [Method | 'checkMessage', ...unknown[]][] = []
 /** A call on the Node entry and the browser entry, which must answer the same. */
@@ -57,6 +57,7 @@ const direct = (...args: Parameters<Shapes['checkEntry']>) => {
   return answer
 }
 const ask = (...args: Parameters<Shapes['ask']>) => both('ask', ...args)
+const checkOne = (...args: Parameters<Shapes['checkAnswer']>) => both('checkAnswer', ...args)
 /** checkMessage, which needs no file, from both entries, which must answer the same. */
 const messageDirect = (body: unknown) => {
   const answer = checkMessage(body)
@@ -196,7 +197,11 @@ test('the first field that does not fit is the one answered', () => {
 test('text: your own words; several, a list of different ones', () => {
   assert.equal(listing('knitter', { description: 'Warm jumpers, knitted to your chest.', yarns: ['merino', 'alpaca'] }), null)
   assert.equal(listing('knitter', { description: 7 }), 'description takes text')
-  for (const yarns of ['merino', [], ['merino', 'merino'], [7]]) assert.equal(listing('knitter', { yarns }), 'yarns takes a list of one or more, each different, each text')
+  for (const yarns of ['merino', [], ['merino', 'merino'], [7]]) assert.equal(listing('knitter', { yarns }), 'yarns takes a list of one to 50, each different, each text')
+  // At most 50: match pairs each answer of one side with each of the other's.
+  const many = (n: number) => Array.from({ length: n }, (_, i) => `yarn ${i}`)
+  assert.equal(listing('knitter', { yarns: many(50) }), null)
+  assert.equal(listing('knitter', { yarns: many(51) }), 'yarns takes a list of one to 50, each different, each text')
 })
 
 test("choice: one value from the field's own list, or from the shared list it names", () => {
@@ -204,6 +209,11 @@ test("choice: one value from the field's own list, or from the shared list it na
   const kind = 'kind takes a list of one or more, each different, each one of jumper, cardigan, scarf, hat, socks'
   for (const value of ['hat', ['shawl'], ['HAT'], ['hat', 'hat'], []]) assert.equal(listing('knitter', { kind: value }), kind)
   assert.equal(listing('knitter', { languages: ['spanish'] }), 'languages takes a list of one or more, each different, each one of the values in the languages list')
+  // A choice takes each of its values once at most, more than 50 where it has more: shipping to every country.
+  const countries = Object.keys(lists.countries)
+  assert.ok(countries.length > 50)
+  assert.equal(listing('knitter', { handover: ['shipped'], shipsTo: countries }), null)
+  assert.match(listing('knitter', { handover: ['shipped'], shipsTo: [...countries, 'PT'] })!, /^shipsTo takes a list of one or more, each different/)
 })
 
 test('number: one number, or from one to another with either end open, whole or decimal', () => {
@@ -216,7 +226,7 @@ test('number: one number, or from one to another with either end open, whole or 
   }
   // Several numbers: two age bands.
   assert.equal(listing('knitter', { ...kids, age: [{ to: '1' }, { from: '2', to: '10' }] }), null)
-  assert.match(listing('knitter', { ...kids, age: { from: '2', to: '10' } })!, /^age takes a list of one or more, each different, each a number/)
+  assert.match(listing('knitter', { ...kids, age: { from: '2', to: '10' } })!, /^age takes a list of one to 50, each different, each a number/)
 })
 
 test('price: one answer, an amount and a currency, and per hour only where its field is hourly', () => {
@@ -275,7 +285,7 @@ test('date: days, and hours with their zone if wanted', () => {
   // Weekly hours are several date answers.
   const week = [{ every: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], start: '09:00', end: '17:00', zone: 'Europe/Madrid' }, { every: ['saturday'], start: '10:00', end: '14:00', zone: 'Europe/Madrid' }]
   assert.equal(listing('knitter', { ...inPerson, meet: week }), null)
-  assert.match(listing('knitter', { ...inPerson, meet: week[0] })!, /^meet takes a list of one or more, each different/)
+  assert.match(listing('knitter', { ...inPerson, meet: week[0] })!, /^meet takes a list of one to 50, each different/)
 })
 
 test('spots: one whole number from 0, only in a listing by a role it is for', () => {
@@ -307,7 +317,7 @@ test("photo: one of the files the entry names beside its body, by its SHA-256; l
   assert.equal(listing('knitter', { photos: [photo.sha256] }, [photo]), null)
   const named = 'photos names a file the entry does not name'
   for (const files of [undefined, [], [{ ...photo, sha256: 'f'.repeat(64) }], 'photos', { [photo.sha256]: photo }]) assert.equal(listing('knitter', { photos: [photo.sha256] }, files), named, JSON.stringify(files))
-  assert.match(listing('knitter', { photos: [photo] }, [photo])!, /^photos takes a list of one or more, each different, each the SHA-256 of one of the files the entry names/)
+  assert.match(listing('knitter', { photos: [photo] }, [photo])!, /^photos takes a list of one to 50, each different, each the SHA-256 of one of the files the entry names/)
   // An entry may name files no field names; files is no word the format keeps, so a market may name a field files.
   assert.equal(listing('client', { description: 'A hat like this' }, [photo]), null)
   assert.equal(listing('knitter', { files: [photo] }), 'a listing in knitting has no field files')
@@ -792,6 +802,89 @@ test('a handshake in a message is checked last, as checkHandshake checks one on 
   assert.equal(messageDirect({ handshake: Buffer.from(handshake, 'base64url') }), `${HANDSHAKE} is not ${NARROW}`)
 })
 
+test('a handshake nested thousands deep is answered, not thrown: its depth is read before its text, as hosts reads one', () => {
+  // 10,000 deep, 20 KB: walked whole, its canonical text would run the stack out.
+  const deep = frame(`{"a":${'['.repeat(10_000)}${']'.repeat(10_000)}}`)
+  const takes = `${HANDSHAKE} takes its text an object in canonical JSON, as hosts writes an entry's`
+  assert.equal(checkHandshake(deep), takes)
+  assert.equal(checkHandshake(deep.toString('base64url')), takes)
+  assert.equal(message({ handshake: deep.toString('base64url') }), takes)
+  for (const kind of ['review', 'report']) assert.equal(check(CLIENT, kind, { subject, handshake: deep.toString('base64url') }), takes)
+  // The text's top object is 0 deep, as hosts counts it: 'x' in 15 lists under a key is 16 deep, and read; in 16, it is 17.
+  const nestedText = (lists: number) => frame(`{"a":${'['.repeat(lists)}"x"${']'.repeat(lists)}}`)
+  assert.equal(checkHandshake(nestedText(15)), `${HANDSHAKE} is of a version this package does not know: v is 1`)
+  assert.equal(checkHandshake(nestedText(16)), takes)
+  // A handshake that is no text at all, nested deep or holding itself, is not JSON as hosts stores it.
+  let list: unknown = 'x'
+  for (let i = 0; i < 10_000; i++) list = [list]
+  const loop: unknown[] = []
+  loop.push(loop)
+  for (const value of [list, loop]) assert.equal(direct(CLIENT, 'review', { subject, handshake: value }), `${HANDSHAKE} is not ${NARROW}`)
+})
+
+test('checkAnswer checks one answer as checkEntry checks that field, in its words: its type, and what a name the format knows takes', () => {
+  const by = (label: string, kind = 'listing') => Object.fromEntries(ask(label, kind).map((f) => [f.name, f]))
+  const [knitter, client, review] = [by(KNITTER), by(CLIENT), by(CLIENT, 'review')]
+  // Its type.
+  assert.equal(checkOne(client.chest!, { from: '80', to: '90' }), null)
+  assert.equal(checkOne(client.chest!, '01'), `chest takes ${client.chest!.takes}`)
+  assert.equal(checkOne(client.due!, { on: '2026-12-05', start: '10:00', zone: 'Europe/Madrid' }), null)
+  assert.equal(checkOne(client.due!, { on: '2026-02-29' }), `due takes ${client.due!.takes}`)
+  // A price in a listing by a role spots is for is for one spot, and says so, as checkEntry does.
+  assert.match(knitter.deposit!.takes, /the amount is for one spot$/)
+  assert.equal(checkOne(knitter.deposit!, { amount: '-5', currency: 'EUR' }), `deposit takes ${knitter.deposit!.takes}`)
+  // One answer of a field with several, never the list: an app checks each, and checkEntry the list.
+  assert.equal(checkOne(knitter.kind!, 'hat'), null)
+  assert.equal(checkOne(knitter.kind!, ['hat']), 'kind takes one of jumper, cardigan, scarf, hat, socks')
+  assert.equal(checkOne(client.yarns!, 'merino'), null)
+  // Never when, a role's rules, or whether the entry names a photo's file: those are the entry's.
+  assert.equal(checkOne(knitter.size!, 'm'), null)
+  assert.equal(checkOne(knitter.photos!, 'f'.repeat(64)), null)
+  // What a name the format knows takes: a listing's title and spots, and a review's score, which the kind says.
+  assert.equal(checkOne(client.title!, 'a'.repeat(61)), 'title takes one line of at most 60 characters')
+  assert.equal(checkOne(knitter.spots!, '2.5'), 'spots takes one whole number from 0 as decimal text, such as "4", where "0" is full')
+  assert.equal(checkOne(review.score!, '8.5', 'review'), null)
+  assert.equal(checkOne(review.score!, '11', 'review'), 'score takes one number from "1" to "10" with at most one decimal, such as "8.5"')
+  assert.equal(checkOne({ name: 'score', type: 'number' }, '11'), null)
+  // JSON as hosts stores it.
+  assert.equal(checkOne(client.description!, 'Merino \uDDF6'), `description is not ${NARROW}`)
+  // A key set to undefined, which JSON never carries: on each entry, as a replay through JSON would drop it.
+  for (const m of [shapes, browser]) {
+    assert.equal(m.checkAnswer(client.chest!, { from: '9', to: undefined }), `chest is not ${NARROW}`)
+    assert.equal(m.match(client.chest!, { from: '9', to: undefined }, '9'), false)
+    assert.equal(m.match(client.chest!, { from: '9' }, '9'), true)
+  }
+  // A field or a kind that is none: why, as for an answer.
+  for (const field of [{ type: 'text' }, { name: 'shade', type: 'colour' }, 'title', null]) {
+    assert.equal(checkOne(field as Named, 'x'), 'checkAnswer takes a field as ask gives it: with its name, and one of the eight types')
+  }
+  assert.equal(checkOne(client.title!, 'x', 'vouch'), 'vouch is not a kind of entry: the kinds are listing, review, report and connection')
+  // And checkEntry agrees, field by field, on answers of every type: in the same words where a field takes
+  // one answer, and with the same yes or no where it takes several, whose words are for the list.
+  const pool: unknown[] = [
+    'merino', '', 'a'.repeat(61), '4', '2.5', '01', '11', 'hat', 'm', 'es', 'PT', 'in-person', photo.sha256, 'https://example.com',
+    madrid, { ...madrid, radiusKm: 1.5 }, price, { amount: '30', currency: 'EUR' }, { from: '1', to: '3' }, { from: '3', to: '1' },
+    { on: '2026-12-05' }, { every: ['monday'], start: '10:00', zone: 'Europe/Madrid' }, { on: '2026-12-05', zone: 'Europe/Madrid' }, 7, null, true, [], ['merino'], {},
+  ]
+  let [compared, fit] = [0, 0]
+  for (const [label, kind] of [[KNITTER, 'listing'], [CLIENT, 'listing'], [CLIENT, 'review'], [KNITTER, 'report']]) {
+    for (const field of ask(label!, kind)) {
+      // What its when names, so it applies.
+      const needs = Object.fromEntries(Object.entries(field.when ?? {}).map(([other, values]) => [other, [values[0]]]))
+      for (const v of pool) {
+        const body = { ...(kind === 'listing' ? {} : { subject }), ...needs, [field.name]: field.several ? [v] : v }
+        const entry = check(label!, kind!, body, [{ sha256: typeof v === 'string' ? v : '' }])
+        const one = checkOne(field, v, kind)
+        if (field.several) assert.equal(one === null, entry === null, `${label} ${field.name} ${JSON.stringify(v)}`)
+        else assert.equal(one, entry, `${label} ${field.name} ${JSON.stringify(v)}`)
+        compared++
+        if (one === null) fit++
+      }
+    }
+  }
+  assert.ok(compared > 1000 && fit > 50 && fit < compared / 2, `${fit} of ${compared} fit`)
+})
+
 // Question 2: do these two answers match?
 
 const date: Named = { name: 'when', type: 'date' }
@@ -940,7 +1033,30 @@ test("spots: the offer's are at least the request's", () => {
 })
 
 test('text, a photo and a link are read, not matched', () => {
-  for (const type of ['text', 'photo', 'link'] as const) assert.equal(match({ name: type, type }, 'a', 'b'), true)
+  const answers = { text: ['a', 'b'], photo: [photo.sha256, 'f'.repeat(64)], link: ['https://example.com', 'http://knit.example/shop'] }
+  for (const [type, [a, b]] of Object.entries(answers)) assert.equal(match({ name: type, type } as Named, a, b), true)
+})
+
+test('an answer that does not fit, or more answers than a field takes, matches nothing', () => {
+  for (const type of ['photo', 'link'] as const) assert.equal(match({ name: type, type }, 'a', 'b'), false)
+  const sizes: Named = { name: 'size', ...knitting.listing.size! }
+  assert.equal(match(sizes, ['m', 'xxl'], 'm'), false)
+  assert.equal(match(sizes, 'm', 7), false)
+  const yarns: Named = { name: 'yarns', ...knitting.listing.yarns! }
+  const many = Array.from({ length: 51 }, (_, i) => `yarn ${i}`)
+  assert.equal(match(yarns, many.slice(0, 50), 'x'), true)
+  assert.equal(match(yarns, many, 'x'), false)
+  // A price and spots are one answer each side.
+  const price: Named = { name: 'price', ...knitting.listing.price! }
+  assert.equal(match(price, [{ amount: '10', currency: 'EUR' }], { amount: '20', currency: 'EUR' }), false)
+  assert.equal(match({ name: 'spots', type: 'number' }, ['3'], '1'), false)
+  assert.equal(match({ name: 'spots', type: 'number' }, '2.5', '1'), false)
+  // A day that does not exist, or a zone this runtime does not know.
+  const when: Named = { name: 'when', type: 'date' }
+  assert.equal(match(when, { on: '2026-02-30' }, { on: '2026-02-28' }), false)
+  assert.equal(match(when, { on: '2026-12-05', start: '10:00', zone: 'Mars/Olympus' }, { on: '2026-12-05' }), false)
+  // Every spelling of a zone the runtime knows is that zone, as Intl reads it.
+  assert.equal(match(when, { on: '2026-12-05', start: '10:00', zone: 'EUROPE/madrid' }, { on: '2026-12-05', start: '10:00', zone: 'Europe/Madrid' }), true)
 })
 
 // Question 3: what does this market ask this role?
@@ -1048,9 +1164,192 @@ test('the package imports only its own files and Node\'s, and depends on nothing
   for (const key of ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies']) assert.equal(pkg[key], undefined, key)
 })
 
+test('no check throws, whatever it is given: nested 10,000 deep, 100,000 long, or of the wrong kind, each answers', () => {
+  const [DEPTH, LENGTH] = [10_000, 100_000]
+  let [deepList, deepObject]: unknown[] = ['x', 'x']
+  for (let i = 0; i < DEPTH; i++) [deepList, deepObject] = [[deepList], { a: deepObject }]
+  const holds: unknown[] = []
+  holds.push(holds)
+  const long = Array.from({ length: LENGTH }, (_, i) => `x${i}`)
+  const wide = Object.fromEntries(long.map((key) => [key, key]))
+  // One object held 4 times at each of 12 levels: 13 objects, 16 million paths.
+  let held: unknown = { a: 'x' }
+  for (let i = 0; i < 12; i++) held = { a: held, b: held, c: held, d: held }
+  class Thing {}
+  const odd: [string, unknown][] = [
+    ['a list 10,000 deep', deepList], ['an object 10,000 deep', deepObject], ['a list that holds itself', holds],
+    ['an object held many times', held],
+    ['a list of 100,000', long], ['an object of 100,000 keys', wide], ['a million characters', 'x'.repeat(1_000_000)],
+    ['undefined', undefined], ['null', null], ['true', true], ['0', 0], ['-0', -0], ['NaN', NaN], ['Infinity', Infinity],
+    ['a bigint', 1n], ['empty text', ''], ['a symbol', Symbol('x')], ['a function', () => 1], ['an empty list', []],
+    ['a list of holes', [, ,]], ['an empty object', {}], ['an object with no prototype', Object.create(null)],
+    ['a date', new Date(0)], ['a map', new Map()], ['bytes', new Uint8Array(4)], ['an instance', new Thing()],
+  ]
+  // Signed text that is deep, long or wide, as bytes and as a review carries it.
+  for (const [name, bytes] of [
+    ['deep', frame(`{"a":${'['.repeat(DEPTH)}${']'.repeat(DEPTH)}}`)],
+    ['long', frame(canonical({ a: long }))],
+    ['wide', frame(canonical(wide))],
+  ] as const) odd.push([`signed text, ${name}`, bytes], [`signed text, ${name}, in base64url`, bytes.toString('base64url')])
+
+  const isWhy = (v: unknown) => v === null || typeof v === 'string'
+  const isBoolean = (v: unknown) => typeof v === 'boolean'
+  /** That `call` answers as `fits` says, or throws only an Error in words of its own, as `own` says. */
+  const answers = (what: string, call: () => unknown, fits: (v: unknown) => boolean, own: (message: string) => boolean = () => false) => {
+    let v: unknown
+    try {
+      v = call()
+    } catch (error) {
+      assert.ok(error instanceof Error && error.constructor === Error && own(error.message), `${what} threw ${error}`)
+      return
+    }
+    assert.ok(fits(v), `${what} answered ${typeof v}`)
+  }
+  const ownMatch = (m: string) => m === 'match takes a field with its name, as ask gives it' || m === 'today takes a day as YYYY-MM-DD' || /^today is ".*", and takes a day as YYYY-MM-DD$/s.test(m)
+  // Every when holds, so each field is read.
+  const holding = { wearer: ['women', 'children'], kind: ['jumper', 'socks'], handover: ['in-person', 'shipped'] }
+  const names = [...new Set([...Object.keys(knitting.listing), 'title', 'contact', 'subject', 'listing', 'score', 'text', HANDSHAKE, 'later'])]
+  const fields: [Named, string][] = [
+    ...shapes.ask(KNITTER).map((f) => [f, 'listing'] as [Named, string]),
+    ...shapes.ask(CLIENT).map((f) => [f, 'listing'] as [Named, string]),
+    ...shapes.ask(CLIENT, 'review').map((f) => [f, 'review'] as [Named, string]),
+  ]
+  const when: Named = { name: 'when', type: 'date' }
+  const day = { on: '2026-12-05' }
+  let calls = 0
+  const counted = (what: string, call: () => unknown, fits: (v: unknown) => boolean, own?: (message: string) => boolean) => {
+    calls++
+    answers(what, call, fits, own)
+  }
+  for (const [name, v] of odd) {
+    // checkEntry: as its label, its kind, its body, its files, and each field of each kind, in each profile.
+    counted(`checkEntry, label ${name}`, () => shapes.checkEntry(v as string, 'listing', {}), isWhy)
+    counted(`checkEntry, kind ${name}`, () => shapes.checkEntry(KNITTER, v as string, {}), isWhy)
+    counted(`checkEntry, files ${name}`, () => shapes.checkEntry(KNITTER, 'listing', { photos: [photo.sha256] }, v), isWhy)
+    for (const label of [KNITTER, CLIENT, PEOPLE]) {
+      for (const kind of ['listing', 'review', 'report', 'connection']) {
+        counted(`checkEntry ${label} ${kind}, body ${name}`, () => shapes.checkEntry(label, kind, v), isWhy)
+        for (const key of names) {
+          const body = kind === 'listing' ? { ...holding, [key]: v } : { subject, [key]: v }
+          counted(`checkEntry ${label} ${kind}, ${key} ${name}`, () => shapes.checkEntry(label, kind, body), isWhy)
+        }
+      }
+    }
+    // checkMessage and checkHandshake.
+    counted(`checkMessage, body ${name}`, () => checkMessage(v), isWhy)
+    for (const key of ['text', 'place', 'listing', HANDSHAKE, 'connect', 'factsProof', 'verificationProof', 'later']) {
+      counted(`checkMessage, ${key} ${name}`, () => checkMessage({ [key]: v }), isWhy)
+    }
+    counted(`checkHandshake ${name}`, () => checkHandshake(v as string), isWhy)
+    // checkAnswer: as its field, its kind, and the answer to each field ask gives.
+    counted(`checkAnswer, field ${name}`, () => shapes.checkAnswer(v as Named, 'x'), isWhy)
+    counted(`checkAnswer, kind ${name}`, () => shapes.checkAnswer(fields[0]![0], 'x', v as string), isWhy)
+    for (const [field, kind] of fields) counted(`checkAnswer ${field.name}, ${name}`, () => shapes.checkAnswer(field, v, kind), isWhy)
+    // match: as its field, its options, and either answer or both, of each field a listing holds.
+    counted(`match, field ${name}`, () => shapes.match(v as Named, 'x', 'x'), isBoolean, ownMatch)
+    counted(`match, options ${name}`, () => shapes.match(when, day, day, v as Options), isBoolean, ownMatch)
+    counted(`match, today ${name}`, () => shapes.match(when, day, day, { today: v as string }), isBoolean, ownMatch)
+    for (const [field, kind] of fields) {
+      if (kind !== 'listing') continue
+      for (const [a, b] of [[v, 'x'], ['x', v], [v, v]]) counted(`match ${field.name}, ${name}`, () => shapes.match(field, a, b, today), isBoolean)
+    }
+    // ask: an Error only where checkEntry would answer why for that label or kind, in its words.
+    counted(`ask, label ${name}`, () => shapes.ask(v as string), Array.isArray, (m) => m === shapes.checkEntry(v as string, 'listing', {}))
+    counted(`ask, kind ${name}`, () => shapes.ask(KNITTER, v as string), Array.isArray, (m) => m === shapes.checkEntry(KNITTER, v as string, {}))
+    counted(`market ${name}`, () => shapes.market(v as string), (m) => m === undefined)
+  }
+  assert.ok(calls > 10_000, `${calls} calls`)
+  // A list longer than a field takes is refused before any answer in it is read: compared each with each, these took seconds.
+  const photos = long.map((_, i) => i.toString(16).padStart(64, '0'))
+  const takes = (name: string) => `${name} takes ${shapes.ask(KNITTER).find((f) => f.name === name)!.takes}`
+  assert.equal(shapes.checkEntry(KNITTER, 'listing', { photos }, photos.map((sha256) => ({ sha256 }))), takes('photos'))
+  assert.equal(shapes.checkEntry(KNITTER, 'listing', { yarns: long }), takes('yarns'))
+  assert.equal(shapes.match(shapes.ask(KNITTER).find((f) => f.name === 'yarns')!, long, long), false)
+})
+
+test('a check reads only what it must, in time: a handshake of 5 MB, 50 million bytes, an object held many times', () => {
+  /** That `call` answers `expected` in under `ms`: read byte by byte or path by path, each took seconds. */
+  const quick = (what: string, ms: number, call: () => unknown, expected: unknown) => {
+    const start = performance.now()
+    assert.equal(call(), expected, what)
+    const took = performance.now() - start
+    assert.ok(took < ms, `${what} took ${Math.round(took)} ms`)
+  }
+  // Signed text of 5 MB, as a review's handshake may be: its UTF-8 read whole, then its value, on each entry.
+  const big = frame(canonical({ a: 'x'.repeat(5_000_000) }))
+  const version = `${HANDSHAKE} is of a version this package does not know: v is 1`
+  quick('a handshake of 5 MB', 500, () => checkHandshake(big), version)
+  quick('a handshake of 5 MB, on the browser entry', 500, () => checkGiven(big), version)
+  // Bytes where JSON goes are not JSON, and are refused before any of them is read.
+  const bytes = new Uint8Array(50_000_000)
+  quick('50 million bytes in a message', 250, () => messageDirect({ [HANDSHAKE]: bytes }), `${HANDSHAKE} is not ${NARROW}`)
+  quick('50 million bytes in a review', 250, () => direct(CLIENT, 'review', { subject, [HANDSHAKE]: bytes }), `${HANDSHAKE} is not ${NARROW}`)
+  // One object held 4 times at each of 12 levels: 13 objects, 16 million paths. Each is read once.
+  let held: unknown = { a: 'x' }
+  for (let i = 0; i < 12; i++) held = { a: held, b: held, c: held, d: held }
+  quick('an object held many times, in a message', 250, () => messageDirect({ later: held }), null)
+  quick('an object held many times, as a review\'s handshake', 250, () => direct(CLIENT, 'review', { subject, [HANDSHAKE]: held }), HANDSHAKE_TAKES)
+  // At 20 levels it is deeper than conversations signs, which the first path says.
+  for (let i = 0; i < 8; i++) held = { a: held, b: held, c: held, d: held }
+  quick('an object held many times, 20 deep', 250, () => messageDirect({ later: held }), 'later is nested deeper than conversations signs: at most 16 deep, counted from the message, whose body is 1 deep')
+  // At most seven days of the week: a longer list is refused unread.
+  const when = shapes.ask(CLIENT).find((f) => f.name === 'due')!
+  const every = Array(10_000_000).fill('monday')
+  quick('ten million weekdays', 25, () => shapes.checkAnswer(when, { every }), `due takes ${when.takes}`)
+})
+
+test('a value that holds one object in two places answers as its JSON text does, however deep each place is', () => {
+  // A list 2 deep, held once near the top and once k lists further down, in either order: read where it is
+  // shallow first, it must still be read again where it is deeper.
+  const wrapped = (k: number, v: unknown) => {
+    for (let i = 0; i < k; i++) v = [v]
+    return v
+  }
+  const answers = new Set<string | null>()
+  for (let k = 0; k <= 16; k++) {
+    for (const first of [true, false]) {
+      const inner = [['x']]
+      const later = first ? [inner, wrapped(k, inner)] : [wrapped(k, inner), inner]
+      const answer = messageDirect({ later })
+      assert.equal(answer, messageDirect({ later: JSON.parse(JSON.stringify(later)) }), `${k} lists, ${first ? 'shallow' : 'deep'} first`)
+      answers.add(answer)
+    }
+  }
+  // Both answers came up.
+  assert.equal(answers.size, 2)
+})
+
+test('the zone cache keeps only zones the runtime knows, one for each, whatever text it is given', () => {
+  // In a process of its own, whose memory nothing else moves. Before, 2,000 spellings of one zone kept tens
+  // of megabytes, and 20 texts of 1 MB that are no zone, 20 MB.
+  const source = pathToFileURL(fileURLToPath(new URL('../src/shapes.ts', import.meta.url))).href
+  const script = `
+    const { fromFiles } = await import(${JSON.stringify(source)})
+    const shapes = fromFiles({ directory: { people: {}, markets: [] }, labels: [], lists: {}, markets: [] })
+    const at = (zone) => shapes.checkAnswer({ name: 'when', type: 'date' }, { on: '2026-12-05', start: '10:00', zone })
+    const used = () => (gc(), process.memoryUsage())
+    const spell = (n) => { let i = 0; return 'Europe/Madrid'.replace(/[a-z]/gi, (c) => ((n >> i++) & 1 ? c.toUpperCase() : c.toLowerCase())) }
+    at('Europe/Madrid')
+    const start = used()
+    let [fit, refused] = [0, 0]
+    for (let n = 0; n < 2000; n++) if (at(spell(n)) === null) fit++
+    const spelt = used()
+    for (let n = 0; n < 20; n++) if (at('A'.repeat(1e6) + n) !== null) refused++
+    const ended = used()
+    console.log(JSON.stringify({ fit, refused, spellings: spelt.rss - start.rss, others: ended.heapUsed - spelt.heapUsed }))
+  `
+  const run = spawnSync(process.execPath, ['--expose-gc', '--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script], { encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  const { fit, refused, spellings, others } = JSON.parse(run.stdout)
+  // Every spelling is the zone, and each text that is none is refused.
+  assert.deepEqual([fit, refused], [2000, 20])
+  assert.ok(spellings < 10e6, `2,000 spellings kept ${spellings} bytes`)
+  assert.ok(others < 8e6, `20 texts that are no zone kept ${others} bytes`)
+})
+
 // Last: every call the tests above made, made again.
 
-test('a suggestion never changes what fits or what matches: checkEntry and match answer the same with every suggestion taken out', () => {
+test('a suggestion never changes what fits or what matches: checkEntry, checkAnswer and match answer the same with every suggestion taken out', () => {
   const plain = structuredClone(knitting)
   delete plain.handshake
   for (const field of Object.values(plain.listing)) delete field.ask
@@ -1060,6 +1359,14 @@ test('a suggestion never changes what fits or what matches: checkEntry and match
   const entries = calls.filter(([method]) => method === 'checkEntry') as ['checkEntry', ...Parameters<Shapes['checkEntry']>][]
   assert.ok(entries.length > 300)
   for (const [, ...args] of entries) assert.equal(bare.checkEntry(...args), shapes.checkEntry(...args), JSON.stringify(args))
+  // Every checkAnswer above, on its field with its suggestions, and the words ask made of them, taken out.
+  const answered = calls.filter(([method]) => method === 'checkAnswer') as ['checkAnswer', ...Parameters<Shapes['checkAnswer']>][]
+  assert.ok(answered.length > 1000)
+  const words = ['ask', 'label', 'question', 'hint', 'start', 'choices', 'takes']
+  for (const [, field, value, kind] of answered) {
+    const plainly = typeof field === 'object' && field !== null ? Object.fromEntries(Object.entries(field).filter(([key]) => !words.includes(key))) : field
+    assert.equal(bare.checkAnswer(plainly as Named, value, kind), shapes.checkAnswer(field, value, kind), JSON.stringify([field, value, kind]))
+  }
   // match, on each field as ask gives it to each role, with its suggestions and then as ask gives it with
   // them taken out, over each pair of that field's answers in the listings above that fit, by either role.
   const answers: { [name: string]: unknown[] } = {}

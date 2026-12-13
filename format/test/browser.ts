@@ -14,7 +14,7 @@ try {
   made = false
 }
 if (made) throw new Error('code was made from a string: run this with --disallow-code-generation-from-strings')
-type Call = [method: 'checkEntry' | 'ask' | 'match' | 'checkMessage', ...args: unknown[]]
+type Call = [method: 'checkEntry' | 'checkAnswer' | 'ask' | 'match' | 'checkMessage', ...args: unknown[]]
 const { files, cases } = JSON.parse(readFileSync(0, 'utf8')) as { files: Files; cases: Call[] }
 const browser = loadShapes(files)
 process.stdout.write(JSON.stringify(cases.map(([method, ...args]) => (method === 'checkMessage' ? checkMessage(args[0]) : (browser[method] as (...args: unknown[]) => unknown)(...args)))))

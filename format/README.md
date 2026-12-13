@@ -81,15 +81,16 @@ opens, each role one the market has, each label for one of the field's values.
 ## The types
 
 A listing is a JSON object of answers, by field name, any of which may be left out. A field takes
-one answer, or with `several` a list of one or more, each different. Numbers, amounts and
+one answer, or with `several` a list of one to 50, each different, since `match` pairs each with
+each of the other side's; a choice's may hold each of its values. Numbers, amounts and
 coordinates are decimal text: a minus sign if wanted, no leading zero, and a point with digits if
 wanted, such as `"2.5"`, never `"01"`, `"2."` or `"1e3"`. Only `radiusKm` is a JSON number.
 
 Matching is the package's helper, `match`, each index's to use: it compares two answers of one
-field. An answer left out matches anything, and several match when any pair does. Answers in two
-fields never pair up: Lisbon from 12 to 15 May and Porto from 16 to 19 May are two listings. How
-fields combine is each index's choice: one that hides a listing with no answer checks for that
-itself.
+field. An answer left out matches anything; when both are given, one that does not fit matches
+nothing, and several match when any pair does. Answers in two fields never pair up: Lisbon from 12
+to 15 May and Porto from 16 to 19 May are two listings. How fields combine is each index's choice:
+one that hides a listing with no answer checks for that itself.
 
 **text**: the person's own words, never matched.
 
@@ -312,6 +313,7 @@ const shapes = loadShapes() // the checkout it sits in, or loadShapes(dir)
 shapes.checkEntry('knitting/client', 'listing', body, files) // null, or why it does not fit
 shapes.checkEntry(PEOPLE, 'connection', { subject: { folder } })
 shapes.ask('knitting/client') // a listing's fields to ask, in order; ask(label, 'review') a review's
+shapes.checkAnswer(field, answer) // one answer: null, or why
 shapes.match(field, a, b) // a is the offer's
 shapes.labels // labels.json
 checkHandshake(bytes) // one handshake on its own: null, or why it is none
@@ -326,11 +328,17 @@ each after the fields its `when` names, `contact` last. Each comes with its rule
 `label` and `question`, the role's or else the field's, and a `hint`; its `start`, merged key by key,
 the role's over the field's over the type's own (a place at 5 km, a date as a day with no hours, a
 number as one, a price as a total); a choice's `choices`, each value with how it reads; `each` where
-a price is for one spot; and `takes`, how its answer is written, as `checkEntry` says it. `match`
-takes a field with its name, as `ask` gives it, since spots is known by name, and `{ today }`. A web
-page imports `@foundationforest/shapes/browser` and passes the files:
-`loadShapes({ directory, labels, lists, markets })`. How an answer reads in English, for a
-screen, and the line an app shows where a market has no `handshake` of its own, are
+a price is for one spot; and `takes`, how its answer is written, as `checkEntry` says it.
+`checkAnswer` checks one answer as `checkEntry` checks its field, in its words: its type, and what
+`title`, `spots` and, given `'review'`, `score` take; never `several`, `when`, roles or a photo's
+file. `match` takes a field with its name, as `ask` gives it, since spots is known by name, and
+`{ today }`. An answer with a key set to undefined does not fit, as JSON never carries one:
+`{ from: '9', to: undefined }` matches nothing. No check throws on an answer, a body or a handshake
+of any kind: each answers null or why, and `match` true or false. A field is as `ask` gives it, and
+`valuesOf`, `labelOf` and the other helpers take the package's own data; `match` and `ask` throw on
+the program's own mistake, such as a field with no name. A web page imports `@foundationforest/shapes/browser`
+and passes the files: `loadShapes({ directory, labels, lists, markets })`. How an answer reads in
+English, for a screen, and the line an app shows where a market has no `handshake` of its own, are
 [`wording/`](../wording/)'s.
 
 ## Promises
@@ -339,8 +347,9 @@ screen, and the line an app shows where a market has no `handshake` of its own, 
    market file or a shared list that, against main, would stop something already posted from
    fitting, change what a profile is, or take a value from a shared list.
 2. **A label is for good.** `check.sh` fails when a label on main leaves `labels.json`.
-3. **A suggestion never changes what fits or what matches.** `checkEntry` and `match` read no `ask`
-   and no `handshake` line; the package's tests take every one out and get the same answers.
+3. **A suggestion never changes what fits or what matches.** `checkEntry`, `checkAnswer` and `match`
+   read no `ask` and no `handshake` line; the package's tests take every one out and get the same
+   answers.
 4. **No other signed text reads as a handshake.** Text shaped as an entry, an item or a request, or
    holding any field more, is refused.
 
