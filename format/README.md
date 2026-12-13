@@ -197,26 +197,37 @@ is the subject's word: one signed line, given to the person it deals with, that 
 with them. A review or a report that carries one comes from someone the subject dealt with, not from
 a stranger.
 
+A handshake is a person's own signature, so it must never stop counting. Its giver's
+[main key](https://github.com/foundationforest/standards/blob/main/keys/README.md#the-main-key) signs
+it, with keys' `signMain`, never an access key, which can be ended as of an earlier time, and whose
+list goes with its folder. The main key never changes or ends, and its public key is the folder id:
+so a handshake checks with nothing but itself, and no key's end or folder's delete undoes it. The
+cost: about 17 KB each, and only the person can give one; an AI app or a service, acting with an
+access key, can only pass on one the person gave.
+
 It is signed text, as conversations frames it: three blocks, each its length in 4 bytes, big-endian,
-then its bytes: the text, canonical as hosts writes an entry's, an empty block, and a signature of
-the first two by an access key of the giver's. Its text holds these five fields and no other:
+then its bytes: the text, canonical as hosts writes an entry's, an empty block, and the main key's
+signature of the first two, 17,088 bytes. Its text holds these four fields and no other:
 
 ```json
-{ "v": 1, "folder": "<the giver's folder id>", "key": "<the access key's id>", "time": 1764590400000, "handshake": { "folder": "<the receiver's folder id>" } }
+{ "v": 1, "folder": "<the giver's folder id>", "time": 1764590400000, "handshake": { "folder": "<the receiver's folder id>" } }
 ```
 
-`v` is 1. `key` is 32 lowercase hex characters. `time` is whole milliseconds since 1970, the
-giver's. `handshake` says whom it is for, shaped as a subject; never the giver's own folder, since
-no one deals with themselves. Every
-kind of text the standards sign keeps a field no other has, an entry `path`, an item `address`, a
-request `request`; a handshake's is `handshake`, so text signed as one never reads as another.
+`v` is 1. `time` is whole milliseconds since 1970, the giver's. `handshake` says whom it is for,
+shaped as a subject; never the giver's own folder, since no one deals with themselves. Every kind of
+text the standards sign keeps a field no other has, an entry `path`, an item `address`, a request
+`request`; a handshake's is `handshake`, so text signed as one never reads as another. The same main
+key signs the profile entry, and a handshake, with no `path`, never reads as one.
 
 A review or a report carries the one its subject gave its writer, as `handshake`: the bytes exactly
-as signed, in base64url without padding. The app attaches it, so `ask` never lists it. `checkEntry`
-checks it last, as far as needs no key: the bytes, the five fields so spelled, a signature that is
-not empty, a receiver that is not the giver's folder, and, where the subject is a folder, that the
-giver's folder is it. `checkHandshake` checks the same of one on its own. A handshake travels in a
-message (Messages); where an app keeps one it received is the app's.
+as signed, in base64url without padding, about 23,000 characters. The app attaches it, so `ask` never
+lists it. `checkEntry` checks it last, all but whether its signature checks: the bytes, a signature of
+17,088 bytes, the four fields so spelled, a receiver that is not the giver's folder, and, where the
+subject is a folder, that the giver's folder is it. One signed by an access key, as an old one was,
+is refused. `checkHandshake` checks the same of one on its own. The package imports nothing, so it
+checks no signature: a reader checks one with keys' `checkMain`, the folder id's 32 bytes as the
+public key, over the first two blocks, and needs nothing else. A handshake travels in a message
+(Messages); where an app keeps one it received is the app's.
 
 ## Messages
 
@@ -265,10 +276,8 @@ says whether it fits. The reader's app also checks:
 
 What needs a key, or other entries, is each index's:
 
-- A handshake counts as an entry signed by its key would, by hosts'
-  [Which entry counts](https://github.com/foundationforest/standards/blob/main/hosts/README.md#which-entry-counts),
-  its signature checked by keys'
-  [`check`](https://github.com/foundationforest/standards/blob/main/keys/README.md#signatures).
+- A handshake's signature checks with the main key of the folder it names (The handshake). It reads
+  nothing else, so it counts for good.
 - Its giver is the subject: where the subject is a profile id, a profile id the giver's folder
   shows, by a verification proof under a verifier key the index trusts. A folder can show several.
 - It is for the entry's writer: the writer's folder, or a profile id that folder shows.
@@ -359,14 +368,15 @@ English, for a screen, and the line an app shows where a market has no `handshak
   be about a deal that never happened. A handshake narrows that, never closes it.
 - An entry cannot show its subject's label.
 - A handshake protects only when asked for before the deal. Its time is the giver's word.
-- The giver can undo one: ending the key that signed it as of an earlier time leaves it signed by a
-  key that had ended. And it can be checked only while the giver's profile entry can be read.
+- No one can undo a handshake, its giver included: given to the wrong person, it still lets them
+  review and report the giver, once each.
 - Two profiles of one person in different roles cannot be told apart, so a person can shake hands
   with themselves across roles. A handshake costs nothing to make, so only an index that counts one
   review and one report from one writer about one subject caps it.
 - A review or a report that carries a handshake makes it public: who dealt with whom, and when.
 - A subject or a handshake that names a profile id can be tied to a folder only where that folder
-  keeps a verification proof for it.
+  keeps a verification proof for it. So where the subject is a profile id, an index that never read
+  the giver's folder before it was deleted cannot tie the handshake to it.
 - A handshake, a connect or a proof means nothing here in a conversation of more than two.
 - A facts proof shows the writer's name to the reader, who can keep it and show it to others. A
   connect without one is anyone's word.
@@ -379,8 +389,8 @@ Not rules: what works, and why.
 
 - Each side asks the other for a handshake before paying or handing anything over: after a deal
   gone wrong, the other side will not give one.
-- An index can check a handshake when the entry first arrives and keep its answer: a backdated end
-  then shows in the profile entry, dated after the handshake it undoes.
+- An index that keeps which profile ids each folder has shown it can still tie a handshake to its
+  giver after the folder is deleted, also for a review written later.
 - A circle written from memory is 1 km, centred on the neighbourhood the person names, whose name
   goes in the `description`. A whole country is a big circle.
 - An app placing a circle from where the person stands keeps them inside it, never at its centre,

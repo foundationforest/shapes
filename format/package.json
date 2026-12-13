@@ -28,6 +28,7 @@
     "test": "node --test test/*.test.ts ../wording/*.test.mts"
   },
   "devDependencies": {
+    "@noble/post-quantum": "0.7.1",
     "@types/node": "22.20.2",
     "ajv": "8.20.0",
     "typescript": "5.9.3"
