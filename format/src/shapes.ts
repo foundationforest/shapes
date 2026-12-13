@@ -636,14 +636,23 @@ const signedValue = (bytes: Uint8Array): { [key: string]: unknown } | string => 
 const HANDSHAKE_KEYS = ['v', 'folder', 'time', HANDSHAKE]
 const HANDSHAKE_TAKES = "the bytes of a handshake, as signed, in base64url without padding: signed text of { v, folder, time, handshake }, v 1, folder the giver's folder id, time whole milliseconds since 1970, and handshake whom it is for, shaped as a subject, signed by the giver's main key"
 /**
- * Why `value` is no handshake, or null when it is one, all but whether its signature checks: signed
- * text with a main key's signature, whose value is { v: 1, folder, time, handshake } and nothing else,
- * for someone other than its giver, and from the subject's folder where `subject` is a folder. `value`
- * is its bytes, or them in base64url. Whether the signature checks, which keys' checkMain answers with
+ * The longest a handshake can be: its blocks' lengths, 12 bytes; its longest text, 160 bytes, with
+ * both ids 44 characters, the most 32 bytes take in base58, a profile id for whom it is for, and the
+ * largest time, 16 digits; and its signature. 17,260 bytes, 23,014 characters in base64url. Anything
+ * longer is refused before it is decoded, so a check never reads more than a handshake can hold.
+ */
+const HANDSHAKE_MOST = { bytes: 17_260, characters: 23_014 }
+const HANDSHAKE_LONG = `${HANDSHAKE} is longer than a handshake can be: at most 17,260 bytes, 23,014 characters in base64url`
+/**
+ * Why `value` is no handshake, or null when it is one, all but whether its signature checks: no longer
+ * than a handshake can be, signed text with a main key's signature, whose value is { v: 1, folder,
+ * time, handshake } and nothing else, for someone other than its giver, and from the subject's folder
+ * where `subject` is a folder. `value` is its bytes, or them in base64url. Whether the signature checks, which keys' checkMain answers with
  * the folder id in its text and nothing else, whom it is for, and whether the giver's folder shows a
  * subject's profile id, are each index's.
  */
 const handshakeWrong = (value: unknown, subject?: unknown): string | null => {
+  if (value instanceof Uint8Array ? value.length > HANDSHAKE_MOST.bytes : typeof value === 'string' && value.length > HANDSHAKE_MOST.characters) return HANDSHAKE_LONG
   const bytes = value instanceof Uint8Array ? value : fromBase64url(value)
   if (!bytes) return `${HANDSHAKE} takes ${HANDSHAKE_TAKES}`
   const signed = signedValue(bytes)

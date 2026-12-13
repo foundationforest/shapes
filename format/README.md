@@ -202,8 +202,8 @@ A handshake is a person's own signature, so it must never stop counting. Its giv
 it, with keys' `signMain`, never an access key, which can be ended as of an earlier time, and whose
 list goes with its folder. The main key never changes or ends, and its public key is the folder id:
 so a handshake checks with nothing but itself, and no key's end or folder's delete undoes it. The
-cost: about 17 KB each, and only the person can give one; an AI app or a service, acting with an
-access key, can only pass on one the person gave.
+cost: its size, and only the person can give one; an AI app or a service, acting with an access key,
+can only pass on one the person gave.
 
 It is signed text, as conversations frames it: three blocks, each its length in 4 bytes, big-endian,
 then its bytes: the text, canonical as hosts writes an entry's, an empty block, and the main key's
@@ -220,14 +220,14 @@ text the standards sign keeps a field no other has, an entry `path`, an item `ad
 key signs the profile entry, and a handshake, with no `path`, never reads as one.
 
 A review or a report carries the one its subject gave its writer, as `handshake`: the bytes exactly
-as signed, in base64url without padding, about 23,000 characters. The app attaches it, so `ask` never
-lists it. `checkEntry` checks it last, all but whether its signature checks: the bytes, a signature of
-17,088 bytes, the four fields so spelled, a receiver that is not the giver's folder, and, where the
-subject is a folder, that the giver's folder is it. One signed by an access key, as an old one was,
-is refused. `checkHandshake` checks the same of one on its own. The package imports nothing, so it
-checks no signature: a reader checks one with keys' `checkMain`, the folder id's 32 bytes as the
-public key, over the first two blocks, and needs nothing else. A handshake travels in a message
-(Messages); where an app keeps one it received is the app's.
+as signed, in base64url without padding. The app attaches it, so `ask` never lists it. `checkEntry`
+checks it last, all but whether its signature checks: at most 17,260 bytes, 23,014 characters, the
+longest its four fields spell; a signature of 17,088 bytes; the four fields so spelled; a receiver
+that is not the giver's folder; and, where the subject is a folder, that the giver's folder is it.
+`checkHandshake` checks the same of one on its own. The package imports nothing, so it checks no
+signature: a reader checks one with keys' `checkMain`, the folder id's 32 bytes as the public key,
+and needs nothing else. A handshake travels in a message (Messages); where an app keeps one it
+received is the app's.
 
 ## Messages
 
@@ -244,7 +244,8 @@ A message, as [conversations](https://github.com/foundationforest/standards/blob
 | `factsProof` | Facts a verifier signed, such as the writer's name. |
 | `verificationProof` | A verifier's check, sent to show one reader what the writer's folder does not. |
 
-A handshake or a proof in a message is for the reader's folder id, which every profile has.
+A handshake in a message is for the reader's folder id or profile id, a proof for the folder id,
+which every profile has.
 [verifiers](https://github.com/foundationforest/standards/blob/main/verifiers/README.md)' `factsProof` and `verificationProofFor`
 give `{ factsProof }` and `{ verificationProof }`: each goes into the body as it is. Files go in the
 message's `files`, never its body.
@@ -276,8 +277,8 @@ says whether it fits. The reader's app also checks:
 
 What needs a key, or other entries, is each index's:
 
-- A handshake's signature checks with the main key of the folder it names (The handshake). It reads
-  nothing else, so it counts for good.
+- A handshake's signature checks with the main key of the folder it names (The handshake), for good:
+  it reads nothing else.
 - Its giver is the subject: where the subject is a profile id, a profile id the giver's folder
   shows, by a verification proof under a verifier key the index trusts. A folder can show several.
 - It is for the entry's writer: the writer's folder, or a profile id that folder shows.
@@ -319,9 +320,9 @@ content security policy forbids eval.
 import { PEOPLE, checkHandshake, checkMessage, labelOf, loadShapes, valuesOf } from '@foundationforest/shapes'
 
 const shapes = loadShapes() // the checkout it sits in, or loadShapes(dir)
-shapes.checkEntry('knitting/client', 'listing', body, files) // null, or why it does not fit
+shapes.checkEntry('tours/guest', 'listing', body, files) // null, or why it does not fit
 shapes.checkEntry(PEOPLE, 'connection', { subject: { folder } })
-shapes.ask('knitting/client') // a listing's fields to ask, in order; ask(label, 'review') a review's
+shapes.ask('tours/guest') // a listing's fields to ask, in order; ask(label, 'review') a review's
 shapes.checkAnswer(field, answer) // one answer: null, or why
 shapes.match(field, a, b) // a is the offer's
 shapes.labels // labels.json
@@ -343,12 +344,13 @@ a price is for one spot; and `takes`, how its answer is written, as `checkEntry`
 file. `match` takes a field with its name, as `ask` gives it, since spots is known by name, and
 `{ today }`. An answer with a key set to undefined does not fit, as JSON never carries one:
 `{ from: '9', to: undefined }` matches nothing. No check throws on an answer, a body or a handshake
-of any kind: each answers null or why, and `match` true or false. A field is as `ask` gives it, and
-`valuesOf`, `labelOf` and the other helpers take the package's own data; `match` and `ask` throw on
-the program's own mistake, such as a field with no name. A web page imports `@foundationforest/shapes/browser`
-and passes the files: `loadShapes({ directory, labels, lists, markets })`. How an answer reads in
-English, for a screen, and the line an app shows where a market has no `handshake` of its own, are
-[`wording/`](../wording/)'s.
+of any kind: each answers null or why, and `match` true or false. The checks read bytes and objects
+made in the caller's own realm, so one from another frame or context is copied first. A field is as
+`ask` gives it, and `valuesOf`, `labelOf` and the other helpers take the package's own data; `match`
+and `ask` throw on the program's own mistake, such as a field with no name. A web page imports
+`@foundationforest/shapes/browser` and passes the files:
+`loadShapes({ directory, labels, lists, markets })`. How an answer reads in English, for a screen, and
+the line an app shows where a market has no `handshake` of its own, are [`wording/`](../wording/)'s.
 
 ## Promises
 
@@ -369,7 +371,7 @@ English, for a screen, and the line an app shows where a market has no `handshak
 - An entry cannot show its subject's label.
 - A handshake protects only when asked for before the deal. Its time is the giver's word.
 - No one can undo a handshake, its giver included: given to the wrong person, it still lets them
-  review and report the giver, once each.
+  review and report the giver.
 - Two profiles of one person in different roles cannot be told apart, so a person can shake hands
   with themselves across roles. A handshake costs nothing to make, so only an index that counts one
   review and one report from one writer about one subject caps it.

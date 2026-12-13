@@ -143,6 +143,9 @@ const handshake = signedText(shake())
 const NARROW = 'JSON as hosts stores it: text with no half of a surrogate pair alone, whole numbers within 2^53, lists with no holes, plain objects, nothing undefined'
 const HANDSHAKE_TAKES = `${HANDSHAKE} takes the bytes of a handshake, as signed, in base64url without padding: signed text of { v, folder, time, handshake }, v 1, folder the giver's folder id, time whole milliseconds since 1970, and handshake whom it is for, shaped as a subject, signed by the giver's main key`
 const SIGNATURE_TAKES = `${HANDSHAKE} takes a signature by its giver's main key, of 17,088 bytes: one by an access key, as an old handshake has, does not count`
+const HANDSHAKE_LONG = `${HANDSHAKE} is longer than a handshake can be: at most 17,260 bytes, 23,014 characters in base64url`
+/** How signed text of `value` is refused as a handshake: past 160 bytes of text it is longer than any can be, and read no further. */
+const refusal = (value: object) => (Buffer.byteLength(canonical(value)) > 160 ? HANDSHAKE_LONG : HANDSHAKE_TAKES)
 /**
  * Two handshakes made by the standards themselves, from the giver to the receiver: the current one,
  * signed by the giver's main key, and an old one, signed by an access key. How each was made is in the
@@ -547,7 +550,7 @@ test('a handshake is signed text: three blocks, the text, an empty one and a sig
   const two = made.subarray(0, made.length - 4 - MAIN_SIGNATURE_LENGTH)
   for (const wrong of [
     two,
-    Buffer.concat([made, block(Buffer.from('more'))]),
+    Buffer.concat([made, block(Buffer.alloc(0))]),
     Buffer.concat([made, Buffer.alloc(1)]),
     made.subarray(0, made.length - 1),
     frame(text, Buffer.from('locked')),
@@ -571,12 +574,13 @@ test('a handshake is signed text: three blocks, the text, an empty one and a sig
 test("a handshake's text is an object in canonical JSON, as hosts writes an entry's, and of version 1", () => {
   const review = (text: string | Uint8Array) => check(CLIENT, 'review', { subject, [HANDSHAKE]: frame(text).toString('base64url') })
   const notCanonical = "handshake takes its text an object in canonical JSON, as hosts writes an entry's"
-  const text = canonical(shake())
+  // At time 0, so each wrong spelling below is still no longer than a handshake can be.
+  const text = canonical(shake(undefined, { time: 0 }))
   assert.equal(review(text), null)
   for (const wrong of [
     // Spaces, keys out of order, a number or a character spelled another way, a key twice.
-    JSON.stringify(sorted(shake()), null, 1),
-    JSON.stringify(shake()),
+    text.replace(',', ', '),
+    JSON.stringify(shake(undefined, { time: 0 })),
     text.replace('"v":1', '"v":1.0'),
     text.replace('"folder":"8', '"folder":"\\u0038'),
     text.replace('{', '{"v":1,'),
@@ -623,10 +627,12 @@ test("a handshake's text holds v, folder, time and handshake, each as the standa
     [HANDSHAKE, { profileId: id(R) }],
     [HANDSHAKE, true],
   ]
-  for (const [key, value] of wrong) assert.equal(review({ ...made, [key]: value }), HANDSHAKE_TAKES, `${key} ${JSON.stringify(value)}`)
-  // It names no key: the main key that signs it is the folder's own. The access key an old one named
-  // is a field more, whatever its signature.
-  assert.equal(review({ ...made, key: KEY_ID }), HANDSHAKE_TAKES)
+  // Each is refused: as no handshake, or, where it spells more than 160 bytes of text, as longer than one can be.
+  for (const [key, value] of wrong) assert.equal(review({ ...made, [key]: value }), refusal({ ...made, [key]: value }), `${key} ${JSON.stringify(value)}`)
+  // It names no key: the main key that signs it is the folder's own. With an access key's id, as an old
+  // one named, its text is longer than a handshake can be; any key short enough is a field more.
+  assert.equal(review({ ...made, key: KEY_ID }), HANDSHAKE_LONG)
+  assert.equal(review({ ...shake(undefined, { time: 0 }), key: 1 }), HANDSHAKE_TAKES)
 })
 
 test('no other signed text reads as a handshake: text shaped as an entry, an item or a request, or with any field more, does not', () => {
@@ -637,6 +643,7 @@ test('no other signed text reads as a handshake: text shaped as an entry, an ite
   const review = (value: object) => check(CLIENT, 'review', { subject, [HANDSHAKE]: signedText(value) })
   const at = { v: 1, folder: giver.folder, key: KEY_ID, time: T }
   for (const value of [
+    { v: 1, folder: giver.folder, path: 'profile', time: T },
     { v: 1, folder: giver.folder, path: 'profile', time: T, body: { label: KNITTER, hosts: ['https://host.example'], keys: [] } },
     { v: 1, folder: giver.folder, path: 'profile', time: T, body: { label: KNITTER }, [HANDSHAKE]: { folder: writer.folder } },
     { ...at, path: 'handshake/1' },
@@ -650,9 +657,14 @@ test('no other signed text reads as a handshake: text shaped as an entry, an ite
     shake(undefined, { listing: { folder: giver.folder, id: 'jumper' } }),
     shake(undefined, { files: [] }),
     shake(undefined, { body: {} }),
+    // At time 0, a field more fits in 160 bytes, so it is read, and refused as no handshake.
+    shake(undefined, { time: 0, request: 'list' }),
+    shake(undefined, { time: 0, files: [] }),
+    shake(undefined, { time: 0, body: {} }),
   ]) {
-    assert.equal(review(value), HANDSHAKE_TAKES, JSON.stringify(value))
-    assert.equal(checkHandshake(signedText(value)), HANDSHAKE_TAKES, JSON.stringify(value))
+    // Refused as no handshake, or, where its text is more than 160 bytes, as longer than one can be.
+    assert.equal(review(value), refusal(value), JSON.stringify(value))
+    assert.equal(checkHandshake(signedText(value)), refusal(value), JSON.stringify(value))
   }
 })
 
@@ -720,6 +732,21 @@ test('checkHandshake checks a handshake on its own, its bytes or them in base64u
   for (const wrong of ['x', `${handshake}=`, 7, null, [...bytes]]) assert.equal(checkHandshake(wrong as string), HANDSHAKE_TAKES, JSON.stringify(wrong))
   assert.match(checkHandshake(new Uint8Array(0))!, /^handshake takes signed text/)
   assert.match(checkHandshake(bytes.subarray(1))!, /^handshake takes signed text/)
+})
+
+test('a handshake is at most 17,260 bytes, 23,014 characters in base64url, its longest spelling, and one longer is refused before it is decoded', () => {
+  // The longest: both ids 44 characters, the most 32 bytes take in base58, for a profile id, at the largest time.
+  const longest = signedText(shake({ profileId: writer.profileId }, { time: 2 ** 53 - 1 }))
+  const bytes = Buffer.from(longest, 'base64url')
+  assert.deepEqual([bytes.length, longest.length], [17_260, 23_014])
+  for (const given of [longest, bytes]) assert.equal(checkHandshake(given), null)
+  assert.equal(check(CLIENT, 'review', { subject, [HANDSHAKE]: longest }), null)
+  assert.equal(message({ [HANDSHAKE]: longest }), null)
+  // One more, a character or a byte, is refused as that, whatever it holds.
+  const over = `${longest}A`
+  for (const given of [over, Buffer.concat([bytes, Buffer.alloc(1)])]) assert.equal(checkHandshake(given), HANDSHAKE_LONG)
+  assert.equal(check(CLIENT, 'review', { subject, [HANDSHAKE]: over }), HANDSHAKE_LONG)
+  assert.equal(message({ [HANDSHAKE]: over }), HANDSHAKE_LONG)
 })
 
 // A message's body: what two apps put in it, so each reads the other's.
@@ -846,14 +873,20 @@ test('a handshake in a message is checked last, as checkHandshake checks one on 
   assert.equal(messageDirect({ handshake: Buffer.from(handshake, 'base64url') }), `${HANDSHAKE} is not ${NARROW}`)
 })
 
-test('a handshake nested thousands deep is answered, not thrown: its depth is read before its text, as hosts reads one', () => {
-  // 10,000 deep, 20 KB: walked whole, its canonical text would run the stack out.
+test('a handshake nested deep is answered, not thrown: thousands deep, by its length, and as deep as its length allows, by its depth, read before its text, as hosts reads one', () => {
+  // 10,000 deep, 20 KB: walked whole, its canonical text would run the stack out. It is longer than a
+  // handshake can be, so it is refused unread.
   const deep = frame(`{"a":${'['.repeat(10_000)}${']'.repeat(10_000)}}`)
+  assert.equal(checkHandshake(deep), HANDSHAKE_LONG)
+  assert.equal(checkHandshake(deep.toString('base64url')), HANDSHAKE_LONG)
+  assert.equal(message({ handshake: deep.toString('base64url') }), HANDSHAKE_LONG)
+  for (const kind of ['review', 'report']) assert.equal(check(CLIENT, kind, { subject, handshake: deep.toString('base64url') }), HANDSHAKE_LONG)
+  // As deep as 160 bytes of text go, 76 lists, it is read, and refused by its depth.
   const takes = `${HANDSHAKE} takes its text an object in canonical JSON, as hosts writes an entry's`
-  assert.equal(checkHandshake(deep), takes)
-  assert.equal(checkHandshake(deep.toString('base64url')), takes)
-  assert.equal(message({ handshake: deep.toString('base64url') }), takes)
-  for (const kind of ['review', 'report']) assert.equal(check(CLIENT, kind, { subject, handshake: deep.toString('base64url') }), takes)
+  const deepest = frame(`{"a":${'['.repeat(76)}${']'.repeat(76)}}`)
+  assert.equal(Buffer.from(deepest).length, 17_258)
+  assert.equal(checkHandshake(deepest), takes)
+  assert.equal(message({ handshake: deepest.toString('base64url') }), takes)
   // The text's top object is 0 deep, as hosts counts it: 'x' in 15 lists under a key is 16 deep, and read; in 16, it is 17.
   const nestedText = (lists: number) => frame(`{"a":${'['.repeat(lists)}"x"${']'.repeat(lists)}}`)
   assert.equal(checkHandshake(nestedText(15)), `${HANDSHAKE} is of a version this package does not know: v is 1`)
@@ -1319,11 +1352,12 @@ test('a check reads only what it must, in time: a handshake of 5 MB, 50 million 
     const took = performance.now() - start
     assert.ok(took < ms, `${what} took ${Math.round(took)} ms`)
   }
-  // Signed text of 5 MB, as a review's handshake may be: its UTF-8 read whole, then its value, on each entry.
+  // Signed text of 5 MB, as a review's handshake may be: longer than a handshake can be, it is refused
+  // before any of it is decoded, as its bytes or as text.
   const big = frame(canonical({ a: 'x'.repeat(5_000_000) }))
-  const version = `${HANDSHAKE} is of a version this package does not know: v is 1`
-  quick('a handshake of 5 MB', 500, () => checkHandshake(big), version)
-  quick('a handshake of 5 MB, on the browser entry', 500, () => checkGiven(big), version)
+  quick('a handshake of 5 MB', 25, () => checkHandshake(big), HANDSHAKE_LONG)
+  quick('a handshake of 5 MB, on the browser entry', 25, () => checkGiven(big), HANDSHAKE_LONG)
+  quick('a handshake of 5 MB, in base64url', 25, () => checkHandshake(big.toString('base64url')), HANDSHAKE_LONG)
   // Bytes where JSON goes are not JSON, and are refused before any of them is read.
   const bytes = new Uint8Array(50_000_000)
   quick('50 million bytes in a message', 250, () => messageDirect({ [HANDSHAKE]: bytes }), `${HANDSHAKE} is not ${NARROW}`)
