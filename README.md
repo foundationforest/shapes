@@ -13,6 +13,7 @@ stored, and name no content. Everything here is [CC0](LICENSE).
 | [`directory.json`](directory.json), [`directory.md`](directory.md) | The list of markets, and People |
 | [`labels.json`](labels.json) | Every label there has ever been, `people` first; it only grows |
 | [`markets/<name>.json`](markets/) | One market |
+| [`records/`](records/) | Shapes for what a person keeps, not for a market; none yet |
 | [`lists.json`](lists.json) | The shared lists a choice may name, such as `languages`; each only grows |
 | [`format/`](format/) | [The format page](format/README.md), the standard every market is written in; the icons, the check, and the package programs import |
 | [`wording/`](wording/) | How an answer reads in English, and the default line on when to shake hands, for a screen: not part of the format |
