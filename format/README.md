@@ -87,10 +87,10 @@ coordinates are decimal text: a minus sign if wanted, no leading zero, and a poi
 wanted, such as `"2.5"`, never `"01"`, `"2."` or `"1e3"`. Only `radiusKm` is a JSON number.
 
 Matching is the package's helper, `match`, each index's to use: it compares two answers of one
-field. An answer left out matches anything, one that does not fit nothing, and several match when
-any pair does. Answers in two fields never pair up: Lisbon from 12 to 15 May and Porto from 16 to
-19 May are two listings. How fields combine is each index's choice: one that hides a listing with
-no answer checks for that itself.
+field. An answer left out matches anything; when both are given, one that does not fit matches
+nothing, and several match when any pair does. Answers in two fields never pair up: Lisbon from 12
+to 15 May and Porto from 16 to 19 May are two listings. How fields combine is each index's choice:
+one that hides a listing with no answer checks for that itself.
 
 **text**: the person's own words, never matched.
 
@@ -332,8 +332,11 @@ a price is for one spot; and `takes`, how its answer is written, as `checkEntry`
 `checkAnswer` checks one answer as `checkEntry` checks its field, in its words: its type, and what
 `title`, `spots` and, given `'review'`, `score` take; never `several`, `when`, roles or a photo's
 file. `match` takes a field with its name, as `ask` gives it, since spots is known by name, and
-`{ today }`. No check throws, whatever it is given: `match` and `ask` throw only on the program's
-own mistake, such as a field with no name. A web page imports `@foundationforest/shapes/browser`
+`{ today }`. An answer with a key set to undefined does not fit, as JSON never carries one:
+`{ from: '9', to: undefined }` matches nothing. No check throws on an answer, a body or a handshake
+of any kind: each answers null or why, and `match` true or false. A field is as `ask` gives it, and
+`valuesOf`, `labelOf` and the other helpers take the package's own data; `match` and `ask` throw on
+the program's own mistake, such as a field with no name. A web page imports `@foundationforest/shapes/browser`
 and passes the files: `loadShapes({ directory, labels, lists, markets })`. How an answer reads in
 English, for a screen, and the line an app shows where a market has no `handshake` of its own, are
 [`wording/`](../wording/)'s.

@@ -848,6 +848,12 @@ test('checkAnswer checks one answer as checkEntry checks that field, in its word
   assert.equal(checkOne({ name: 'score', type: 'number' }, '11'), null)
   // JSON as hosts stores it.
   assert.equal(checkOne(client.description!, 'Merino \uDDF6'), `description is not ${NARROW}`)
+  // A key set to undefined, which JSON never carries: on each entry, as a replay through JSON would drop it.
+  for (const m of [shapes, browser]) {
+    assert.equal(m.checkAnswer(client.chest!, { from: '9', to: undefined }), `chest is not ${NARROW}`)
+    assert.equal(m.match(client.chest!, { from: '9', to: undefined }, '9'), false)
+    assert.equal(m.match(client.chest!, { from: '9' }, '9'), true)
+  }
   // A field or a kind that is none: why, as for an answer.
   for (const field of [{ type: 'text' }, { name: 'shade', type: 'colour' }, 'title', null]) {
     assert.equal(checkOne(field as Named, 'x'), 'checkAnswer takes a field as ask gives it: with its name, and one of the eight types')
@@ -1166,9 +1172,13 @@ test('no check throws, whatever it is given: nested 10,000 deep, 100,000 long, o
   holds.push(holds)
   const long = Array.from({ length: LENGTH }, (_, i) => `x${i}`)
   const wide = Object.fromEntries(long.map((key) => [key, key]))
+  // One object held 4 times at each of 12 levels: 13 objects, 16 million paths.
+  let held: unknown = { a: 'x' }
+  for (let i = 0; i < 12; i++) held = { a: held, b: held, c: held, d: held }
   class Thing {}
   const odd: [string, unknown][] = [
     ['a list 10,000 deep', deepList], ['an object 10,000 deep', deepObject], ['a list that holds itself', holds],
+    ['an object held many times', held],
     ['a list of 100,000', long], ['an object of 100,000 keys', wide], ['a million characters', 'x'.repeat(1_000_000)],
     ['undefined', undefined], ['null', null], ['true', true], ['0', 0], ['-0', -0], ['NaN', NaN], ['Infinity', Infinity],
     ['a bigint', 1n], ['empty text', ''], ['a symbol', Symbol('x')], ['a function', () => 1], ['an empty list', []],
@@ -1255,6 +1265,58 @@ test('no check throws, whatever it is given: nested 10,000 deep, 100,000 long, o
   assert.equal(shapes.checkEntry(KNITTER, 'listing', { photos }, photos.map((sha256) => ({ sha256 }))), takes('photos'))
   assert.equal(shapes.checkEntry(KNITTER, 'listing', { yarns: long }), takes('yarns'))
   assert.equal(shapes.match(shapes.ask(KNITTER).find((f) => f.name === 'yarns')!, long, long), false)
+})
+
+test('a check reads only what it must, in time: a handshake of 5 MB, 50 million bytes, an object held many times', () => {
+  /** That `call` answers `expected` in under `ms`: read byte by byte or path by path, each took seconds. */
+  const quick = (what: string, ms: number, call: () => unknown, expected: unknown) => {
+    const start = performance.now()
+    assert.equal(call(), expected, what)
+    const took = performance.now() - start
+    assert.ok(took < ms, `${what} took ${Math.round(took)} ms`)
+  }
+  // Signed text of 5 MB, as a review's handshake may be: its UTF-8 read whole, then its value, on each entry.
+  const big = frame(canonical({ a: 'x'.repeat(5_000_000) }))
+  const version = `${HANDSHAKE} is of a version this package does not know: v is 1`
+  quick('a handshake of 5 MB', 500, () => checkHandshake(big), version)
+  quick('a handshake of 5 MB, on the browser entry', 500, () => checkGiven(big), version)
+  // Bytes where JSON goes are not JSON, and are refused before any of them is read.
+  const bytes = new Uint8Array(50_000_000)
+  quick('50 million bytes in a message', 250, () => messageDirect({ [HANDSHAKE]: bytes }), `${HANDSHAKE} is not ${NARROW}`)
+  quick('50 million bytes in a review', 250, () => direct(CLIENT, 'review', { subject, [HANDSHAKE]: bytes }), `${HANDSHAKE} is not ${NARROW}`)
+  // One object held 4 times at each of 12 levels: 13 objects, 16 million paths. Each is read once.
+  let held: unknown = { a: 'x' }
+  for (let i = 0; i < 12; i++) held = { a: held, b: held, c: held, d: held }
+  quick('an object held many times, in a message', 250, () => messageDirect({ later: held }), null)
+  quick('an object held many times, as a review\'s handshake', 250, () => direct(CLIENT, 'review', { subject, [HANDSHAKE]: held }), HANDSHAKE_TAKES)
+  // At 20 levels it is deeper than conversations signs, which the first path says.
+  for (let i = 0; i < 8; i++) held = { a: held, b: held, c: held, d: held }
+  quick('an object held many times, 20 deep', 250, () => messageDirect({ later: held }), 'later is nested deeper than conversations signs: at most 16 deep, counted from the message, whose body is 1 deep')
+  // At most seven days of the week: a longer list is refused unread.
+  const when = shapes.ask(CLIENT).find((f) => f.name === 'due')!
+  const every = Array(10_000_000).fill('monday')
+  quick('ten million weekdays', 25, () => shapes.checkAnswer(when, { every }), `due takes ${when.takes}`)
+})
+
+test('a value that holds one object in two places answers as its JSON text does, however deep each place is', () => {
+  // A list 2 deep, held once near the top and once k lists further down, in either order: read where it is
+  // shallow first, it must still be read again where it is deeper.
+  const wrapped = (k: number, v: unknown) => {
+    for (let i = 0; i < k; i++) v = [v]
+    return v
+  }
+  const answers = new Set<string | null>()
+  for (let k = 0; k <= 16; k++) {
+    for (const first of [true, false]) {
+      const inner = [['x']]
+      const later = first ? [inner, wrapped(k, inner)] : [wrapped(k, inner), inner]
+      const answer = messageDirect({ later })
+      assert.equal(answer, messageDirect({ later: JSON.parse(JSON.stringify(later)) }), `${k} lists, ${first ? 'shallow' : 'deep'} first`)
+      answers.add(answer)
+    }
+  }
+  // Both answers came up.
+  assert.equal(answers.size, 2)
 })
 
 test('the zone cache keeps only zones the runtime knows, one for each, whatever text it is given', () => {

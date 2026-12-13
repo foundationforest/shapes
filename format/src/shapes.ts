@@ -3,12 +3,14 @@
 //   2. match: do these two answers of one field match?
 //   3. ask: what does this market ask this role, and what does People ask?
 // And two that need no file: checkHandshake, is this a handshake; and checkMessage, does this
-// message's body fit? No check throws, whatever it is given: each answers null or why. match and ask
-// throw only on the program's own mistake, each in its own words.
+// message's body fit? No check throws on an answer, a body or a handshake of any kind: each answers
+// null or why, and match true or false. A field is as ask gives it, and the helpers take this package's
+// own data; match and ask throw on the program's own mistake, each in its own words.
 // Both entries use it: index.ts reads the files from a checkout, browser.ts takes them from a page. It
 // imports nothing and makes no code from strings, so it runs where a content security policy forbids
-// eval. Time zones are read through Intl, which every runtime has. Words for a screen, such as how an
-// answer reads, are wording/'s, apart from the format.
+// eval. Time zones are read through Intl, which every runtime has, and UTF-8 through TextDecoder, which
+// browsers and Node have. Words for a screen, such as how an answer reads, are wording/'s, apart from
+// the format.
 
 /** The eight types: the questions any listing can answer. A field is one type with a name. */
 export const FIELD_TYPES = ['text', 'choice', 'number', 'price', 'place', 'date', 'photo', 'link'] as const
@@ -262,9 +264,9 @@ export type Shapes = {
   /**
    * Whether two answers of `field` match, as format/README.md says for each type. `field` holds its name, as
    * ask gives it, since spots is known by its name; without one, match throws. `a` is the offer's and `b` the
-   * request's, for a price and for spots. An answer left out matches anything; one that does not fit, as
-   * checkAnswer says, or more answers than the field takes, nothing. It compares one field: how fields combine
-   * is each index's choice.
+   * request's, for a price and for spots. An answer left out matches anything; when both are given, one
+   * that does not fit, as checkAnswer says, or more answers than the field takes, matches nothing. It
+   * compares one field: how fields combine is each index's choice.
    */
   match(field: Named, a: unknown, b: unknown, options?: Options): boolean
 }
@@ -452,7 +454,7 @@ const isDate = (v: unknown): boolean => {
   } else {
     const every = has(v, 'every')
     // Weekdays first, so distinct compares only text.
-    if (every && !(Array.isArray(v.every) && v.every.length > 0 && v.every.every((d) => (WEEKDAYS as readonly unknown[]).includes(d)) && distinct(v.every))) return false
+    if (every && !(Array.isArray(v.every) && v.every.length > 0 && v.every.length <= WEEKDAYS.length && v.every.every((d) => (WEEKDAYS as readonly unknown[]).includes(d)) && distinct(v.every))) return false
     const [from, to] = [every && !has(v, 'from') ? -Infinity : dayNumber(v.from), every && !has(v, 'to') ? Infinity : dayNumber(v.to)]
     if (Number.isNaN(from) || Number.isNaN(to) || from > to) return false
   }
@@ -580,10 +582,17 @@ const blocksOf = (bytes: Uint8Array, count: number): Uint8Array[] | null => {
   }
   return at === bytes.length ? blocks : null
 }
-/** UTF-8 to text, strictly, or null: decodeURIComponent refuses what is not UTF-8, and keeps a byte order mark. */
+/**
+ * A global in browsers and Node, which ES2024's types, the browser entry's, do not hold. Made when the file
+ * loads: a runtime without one fails there, not by refusing every handshake.
+ */
+declare const TextDecoder: new (label: 'utf-8', options: { fatal: true; ignoreBOM: true }) => { decode(bytes: Uint8Array): string }
+/** Made once: it refuses what is not UTF-8, and keeps a byte order mark. */
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+/** UTF-8 to text, strictly, or null. */
 const utf8 = (bytes: Uint8Array): string | null => {
   try {
-    return decodeURIComponent(Array.from(bytes, (b) => `%${b.toString(16).padStart(2, '0')}`).join(''))
+    return UTF8.decode(bytes)
   } catch {
     return null
   }
@@ -656,27 +665,38 @@ const LONE = /[\uD800-\uDFFF]/u
  * Whether `v` is JSON as hosts narrows it, which hosts refuses to store otherwise: text with no half of a
  * surrogate pair alone, whole numbers within 2^53, lists with no holes, plain objects with keys as hosts
  * spells them; never undefined or anything else. hosts also stops at 16 deep, which no answer that fits
- * reaches, and a handshake not yet read or a message's body may: tooDeep checks that first, so this walk ends.
+ * reaches, and a handshake not yet read or a message's body may: tooDeep checks that first, so this walk
+ * ends. An object found narrow is not read again, so one held many times costs one reading.
  */
-const isNarrow = (v: unknown): boolean => {
+const isNarrow = (v: unknown, read = new Set<object>()): boolean => {
   if (v === null || typeof v === 'boolean') return true
   if (typeof v === 'number') return Number.isSafeInteger(v)
   if (typeof v === 'string') return !LONE.test(v)
+  if (!Array.isArray(v) && !isObject(v)) return false
+  if (read.has(v)) return true
   if (Array.isArray(v)) {
-    for (let i = 0; i < v.length; i++) if (!(i in v) || !isNarrow(v[i])) return false
-    return true
-  }
-  return isObject(v) && Object.entries(v).every(([key, inner]) => KEY.test(key) && isNarrow(inner))
+    for (let i = 0; i < v.length; i++) if (!(i in v) || !isNarrow(v[i], read)) return false
+  } else if (!Object.entries(v).every(([key, inner]) => KEY.test(key) && isNarrow(inner, read))) return false
+  read.add(v)
+  return true
 }
 const NARROW = 'JSON as hosts stores it: text with no half of a surrogate pair alone, whole numbers within 2^53, lists with no holes, plain objects, nothing undefined'
 /** How deep hosts nests a signed text: its top object is 0 deep, and anything below 16 is refused. */
 const MAX_DEPTH = 16
 /**
- * Whether `v`, `depth` deep as hosts counts it, nests deeper than MAX_DEPTH. It stops there, so a value
- * that holds itself ends too, as hosts' own check does.
+ * Whether `v`, `depth` deep as hosts counts it, nests deeper than MAX_DEPTH. It walks only lists and plain
+ * objects, as JSON.parse makes, and an object again only where it is deeper than it was found to fit: so
+ * a value that holds itself stops at MAX_DEPTH, as hosts' own check does, and one that holds an object many
+ * times costs its objects at most 17 times each, not its paths.
  */
-const tooDeep = (v: unknown, depth: number): boolean =>
-  depth > MAX_DEPTH || (typeof v === 'object' && v !== null && Object.values(v).some((inner) => tooDeep(inner, depth + 1)))
+const tooDeep = (v: unknown, depth: number, fits = new Map<object, number>()): boolean => {
+  if (depth > MAX_DEPTH) return true
+  if (!Array.isArray(v) && !isObject(v)) return false
+  if (depth <= (fits.get(v) ?? -1)) return false
+  if (Object.values(v).some((inner) => tooDeep(inner, depth + 1, fits))) return true
+  fits.set(v, depth)
+  return false
+}
 
 /** Why `kind` is not a kind of entry, or null: without printing it when it is not text, which a template cannot. */
 const kindWrong = (kind: unknown): string | null =>
