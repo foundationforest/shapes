@@ -264,10 +264,11 @@ pass it. A reader skips a field it does not know, or one that does not fit, and 
 field never narrows or undoes one a reader knows, and `checkMessage` on a body of that field alone
 says whether it fits. The reader's app also checks:
 
-- It acts on a `connect`, a `handshake` or a proof only in a conversation of exactly two members, and
-  only in a message that counts, by conversations' Which items count.
-- A handshake holds as What each index checks says, given by the writer for the reader, so a review
-  that carries it will count.
+- It acts on a `connect`, a `handshake` or a proof only in a conversation of exactly two members. A
+  `connect` or a proof must also be in a message that counts, by conversations' Which items count.
+- A handshake needs no such message, since it checks by itself (What each index checks). It holds
+  when its giver is the other member and it is for the reader, whichever message of the conversation
+  carries it and whatever its giver has done since, so a review that carries it can count.
 - A proof holds by verifiers' check, from the writer's folder and label, under a verifier key the
   reader trusts: `{ unknownVersion }` is not a yes. Which shown fact is a name is its verifier's to say.
 - A connect goes from one People profile to another.
