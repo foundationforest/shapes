@@ -515,7 +515,8 @@ const takes = (field: Field, each = false): string => {
 
 // What the app attaches: a subject, a listing and a handshake, each spelled as the standards spell it
 // (github.com/foundationforest/standards: hosts for entries and folders, conversations for signed text,
-// keys for ids). Read here with no import, so this file still imports nothing.
+// keys for ids and the main key's signature). Read here with no import, so this file still imports
+// nothing.
 
 const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 /** BN254's scalar order: a profile id spells a number below it (keys' BN254_R). */
@@ -600,14 +601,21 @@ const utf8 = (bytes: Uint8Array): string | null => {
 /** A value's canonical text, RFC 8785, for what JSON.parse gives: keys sorted by code unit, no spaces. */
 const canonical = (v: unknown): string =>
   Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : isObject(v) ? `{${Object.keys(v).sort().map((key) => `${JSON.stringify(key)}:${canonical(v[key])}`).join(',')}}` : JSON.stringify(v)
+/** How long a main key's signature is: SLH-DSA-SHA2-128f's (keys' MAIN_SIGNATURE_LENGTH). */
+const MAIN_SIGNATURE_LENGTH = 17_088
 /**
- * The value of signed text, as conversations frames it, or why it is none: three blocks, the canonical
- * text, an empty one and a signature that is not empty, the text UTF-8 and an object in its one spelling.
+ * The value of a handshake's signed text, as conversations frames it, or why it is none: three blocks,
+ * the canonical text, an empty one and a main key's signature, 17,088 bytes, the text UTF-8 and an
+ * object in its one spelling. The signature's length is read before the text, so an old handshake,
+ * signed by an access key in 64 bytes, is refused as that.
  */
 const signedValue = (bytes: Uint8Array): { [key: string]: unknown } | string => {
   const blocks = blocksOf(bytes, 3)
   if (!blocks || blocks[1]!.length !== 0 || blocks[2]!.length === 0) {
     return 'signed text: three blocks, each its length in 4 bytes then its bytes, the text, an empty one and a signature'
+  }
+  if (blocks[2]!.length !== MAIN_SIGNATURE_LENGTH) {
+    return "a signature by its giver's main key, of 17,088 bytes: one by an access key, as an old handshake has, does not count"
   }
   const text = utf8(blocks[0]!)
   let value: unknown
@@ -620,17 +628,31 @@ const signedValue = (bytes: Uint8Array): { [key: string]: unknown } | string => 
   // thousands deep would run it out of stack. hosts writes none deeper.
   return isObject(value) && !tooDeep(value, 0) && canonical(value) === text ? value : 'its text an object in canonical JSON, as hosts writes an entry\'s'
 }
-/** The keys of a handshake's text, and nothing else: its own, handshake, keeps it apart from an entry (path), an item (address) and a request (request). */
-const HANDSHAKE_KEYS = ['v', 'folder', 'key', 'time', HANDSHAKE]
-const HANDSHAKE_TAKES = "the bytes of a handshake, as signed, in base64url without padding: signed text of { v, folder, key, time, handshake }, v 1, folder the giver's folder id, key the id of the giver's access key that signed it, 32 characters of lowercase hex, time whole milliseconds since 1970, and handshake whom it is for, shaped as a subject"
 /**
- * Why `value` is no handshake, or null when it is one, as far as needs no key: signed text whose value is
- * { v: 1, folder, key, time, handshake } and nothing else, for someone other than its giver, and from the
- * subject's folder where `subject` is a folder. `value` is its bytes, or them in base64url. The
- * signature, whether it counts, whom it is for, and whether the giver's folder shows a subject's profile
- * id, are each index's.
+ * The keys of a handshake's text, and nothing else: its own, handshake, keeps it apart from an entry
+ * (path), an item (address) and a request (request). It names no key: the folder's main key signs it,
+ * and that key's public key is the folder id.
+ */
+const HANDSHAKE_KEYS = ['v', 'folder', 'time', HANDSHAKE]
+const HANDSHAKE_TAKES = "the bytes of a handshake, as signed, in base64url without padding: signed text of { v, folder, time, handshake }, v 1, folder the giver's folder id, time whole milliseconds since 1970, and handshake whom it is for, shaped as a subject, signed by the giver's main key"
+/**
+ * The longest a handshake can be: its blocks' lengths, 12 bytes; its longest text, 160 bytes, with
+ * both ids 44 characters, the most 32 bytes take in base58, a profile id for whom it is for, and the
+ * largest time, 16 digits; and its signature. 17,260 bytes, 23,014 characters in base64url. Anything
+ * longer is refused before it is decoded, so a check never reads more than a handshake can hold.
+ */
+const HANDSHAKE_MOST = { bytes: 17_260, characters: 23_014 }
+const HANDSHAKE_LONG = `${HANDSHAKE} is longer than a handshake can be: at most 17,260 bytes, 23,014 characters in base64url`
+/**
+ * Why `value` is no handshake, or null when it is one, all but whether its signature checks: no longer
+ * than a handshake can be, signed text with a main key's signature, whose value is { v: 1, folder,
+ * time, handshake } and nothing else, for someone other than its giver, and from the subject's folder
+ * where `subject` is a folder. `value` is its bytes, or them in base64url. Whether the signature checks, which keys' checkMain answers with
+ * the folder id in its text and nothing else, whom it is for, and whether the giver's folder shows a
+ * subject's profile id, are each index's.
  */
 const handshakeWrong = (value: unknown, subject?: unknown): string | null => {
+  if (value instanceof Uint8Array ? value.length > HANDSHAKE_MOST.bytes : typeof value === 'string' && value.length > HANDSHAKE_MOST.characters) return HANDSHAKE_LONG
   const bytes = value instanceof Uint8Array ? value : fromBase64url(value)
   if (!bytes) return `${HANDSHAKE} takes ${HANDSHAKE_TAKES}`
   const signed = signedValue(bytes)
@@ -639,8 +661,6 @@ const handshakeWrong = (value: unknown, subject?: unknown): string | null => {
   const fits =
     only(signed, HANDSHAKE_KEYS) &&
     isFolderId(signed.folder) &&
-    typeof signed.key === 'string' &&
-    /^[0-9a-f]{32}$/.test(signed.key) &&
     Number.isSafeInteger(signed.time) &&
     (signed.time as number) >= 0 &&
     isSubject(signed[HANDSHAKE])
@@ -651,9 +671,11 @@ const handshakeWrong = (value: unknown, subject?: unknown): string | null => {
   return null
 }
 /**
- * Why `handshake` is no handshake, or null when it is one, as far as needs no key, as checkEntry checks a
- * review's or a report's: for an app to check one it is given before it keeps it. `handshake` is its bytes
- * as signed, or them in base64url without padding, as a review carries them.
+ * Why `handshake` is no handshake, or null when it is one, all but whether its signature checks, as
+ * checkEntry checks a review's or a report's: for an app to check one it is given before it keeps it.
+ * `handshake` is its bytes as signed, or them in base64url without padding, as a review carries them.
+ * Its signature checks with keys' checkMain: the folder id in its text as the public key, over the first
+ * two blocks, and nothing else.
  */
 export const checkHandshake = (handshake: Uint8Array | string): string | null => handshakeWrong(handshake)
 
