@@ -8,6 +8,8 @@ market, where they connect with people they know. This repo holds
 [The standards](https://github.com/foundationforest/standards) say how entries are signed and
 stored, and name no content. Everything here is [CC0](LICENSE).
 
+Found a hole, or something unclear? [Open an issue](https://github.com/foundationforest/shapes/issues/new/choose), or write to support@forest.foundation.
+
 | Path | What it is |
 |---|---|
 | [`directory.json`](directory.json), [`directory.md`](directory.md) | The list of markets, and People |
@@ -28,7 +30,7 @@ did in that market: a narrower market shows them less.
 
 Trust is about the person, not a role: it lives in People, their one profile in no market, where
 they connect with people they know, and reaches their other profiles by
-[proofs](https://github.com/foundationforest/standards/blob/main/proofs/README.md) that name no
+[proofs](https://github.com/foundationforest/standards/blob/main/indexes/README.md) that name no
 profile. Ratings stay in a market, and are about skill. So splitting a market restarts only the
 ratings, which should restart when the skill changes.
 
