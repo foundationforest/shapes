@@ -3,7 +3,7 @@
 The standard for what entries hold in every Forest market and in People, and what a message's body
 holds. How each is signed and stored is the standards': [hosts](https://github.com/foundationforest/standards/blob/main/hosts/README.md)
 for folders, entries and files,
-[conversations](https://github.com/foundationforest/standards/blob/main/conversations/README.md) for
+[conversations](https://github.com/foundationforest/standards/blob/main/hosts/conversations/README.md) for
 messages and signed text, [keys](https://github.com/foundationforest/standards/blob/main/keys/README.md) for ids
 and signatures, and [verifiers](https://github.com/foundationforest/standards/blob/main/verifiers/README.md)
 for the proof that backs a profile id. hosts checks an entry's path and its file list; `checkEntry`,
@@ -231,7 +231,7 @@ received is the app's.
 
 ## Messages
 
-A message, as [conversations](https://github.com/foundationforest/standards/blob/main/conversations/README.md) signs one, is
+A message, as [conversations](https://github.com/foundationforest/standards/blob/main/hosts/conversations/README.md) signs one, is
 `{ v, address, folder, key, time, body, files? }`. Its `body` is an object of any of these:
 
 | Field | Holds |
