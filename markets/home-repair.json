@@ -1,7 +1,7 @@
 {
   "name": "home-repair",
   "summary": "Find someone for repairs and small jobs at home, or offer to do them.",
-  "description": "Repairs and small jobs in a home, not renovations or building work. Garden work is home-gardening, and cleaning is home-cleaning.",
+  "description": "Repairs and small jobs in a home, not renovations or building work.",
   "status": "beta",
   "icon": "wrench",
   "roles": [

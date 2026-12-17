@@ -1,8 +1,9 @@
 // The package on the test market, knitting.json, which holds every type and every key a field may
 // hold: the three answers, checkEntry, match and ask, and the rest the package exports. The test
 // market is read from a checkout of its own, with this checkout's lists.json, so these tests hold
-// whatever markets/ holds. Every call runs on both entries, which must answer the same, and the last
-// tests make each again: with every suggestion taken out, and with code from strings disallowed.
+// whatever markets/ holds, but for one that names the markets this checkout lists. Every call runs on
+// both entries, which must answer the same, and the last tests make each again: with every suggestion
+// taken out, and with code from strings disallowed.
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -165,6 +166,14 @@ test('the package reads a checkout: this one, by default or named, and the test 
   assert.deepEqual(shapes.directory, directory)
   assert.deepEqual(shapes.market(K), knitting)
   assert.equal(shapes.market('weaving'), undefined)
+})
+
+// Which markets this repo takes is the Forest Foundation's call: a pull request that adds, removes or
+// renames one changes this list too, so the change is never a side effect.
+test('the directory lists exactly the markets this repo takes', () => {
+  const markets = ['goods-selling', 'home-repair', 'language-exchange', 'software-development', 'sports-coaching', 'stays-work', 'tours', 'tutoring']
+  assert.deepEqual((json('directory.json') as Directory).markets.map(({ name }) => name), markets)
+  assert.deepEqual(readdirSync(join(ROOT, 'markets')).sort(), markets.map((name) => `${name}.json`))
 })
 
 test('the browser entry holds the same files, and needs each market the directory lists', () => {

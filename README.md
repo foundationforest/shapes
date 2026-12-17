@@ -39,7 +39,7 @@ ratings, which should restart when the skill changes.
 A market's name and its roles' words make each profile's label, `<market>/<role>`, and the label
 makes its key. So a new name is a new market, its ratings restarted beside the old one, since a
 live market is never removed, and its old labels stay in [`labels.json`](labels.json) for good.
-Name the thing, then the word that tells its dealings apart: `goods-selling`, `home-cleaning`,
+Name the thing, then the word that tells its dealings apart: `goods-selling`, `home-repair`,
 `stays-work`; or one word, `tutoring`, when nothing needs telling apart. `goods` alone was this
 repo's mistake: renting goods is another dealing.
 
@@ -72,9 +72,9 @@ Each question costs everyone who fills the form, so an answer lives in one of th
   hint may name them, such as "how long, who you host".
 
 A date earns a field only where someone sets a time; anything agreed later goes in messages.
-Languages earn one where the deal is in them or about them: tours, language exchange, and
-volunteering's translation. A review is a score and words, the same in every market: a dishonest
-deal is a report, an honest one a review.
+Languages earn one where the deal is in them or about them: tours, language exchange, and tutoring
+a language. A review is a score and words, the same in every market: a dishonest deal is a report,
+an honest one a review.
 
 ## What this repo takes now
 
@@ -97,6 +97,7 @@ icon and fields are its proposer's to weigh.
 1. Write `markets/<name>.json` as [the format page](format/README.md) says.
 2. Run [`format/check.sh`](format/check.sh) (Node 22.18 or later, npm, git and tar) until it
    passes: it rewrites a stale directory file or `labels.json`, which nobody edits by hand, and
-   fails once; then `npm test` in `format/`.
-3. Commit the market file, both directory files and `labels.json`, and open a pull request: the
-   checks run again, and the Forest Foundation reviews it.
+   fails once. Add the name to the markets listed in
+   [`format/test/shapes.test.ts`](format/test/shapes.test.ts), then run `npm test` in `format/`.
+3. Commit the market file, both directory files, `labels.json` and the test, and open a pull
+   request: the checks run again, and the Forest Foundation reviews it.
