@@ -1,7 +1,7 @@
 {
   "name": "stays-work",
   "summary": "Trade your help for a place to stay, or host someone to help you out.",
-  "description": "For adults only, and never childcare. A free stay with no help is stays-free, and help for a cause with no bed is volunteering.",
+  "description": "For adults only, and never childcare.",
   "status": "beta",
   "icon": "barn",
   "roles": [

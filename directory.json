@@ -23,43 +23,9 @@
       ]
     },
     {
-      "name": "home-cleaning",
-      "summary": "Find someone to clean your home, or offer to clean.",
-      "description": "Cleaning in a home. Repairs are home-repair, and garden work is home-gardening.",
-      "status": "beta",
-      "icon": "broom",
-      "roles": [
-        {
-          "role": "cleaner",
-          "listings": "offers"
-        },
-        {
-          "role": "client",
-          "listings": "requests"
-        }
-      ]
-    },
-    {
-      "name": "home-gardening",
-      "summary": "Find help with your garden, or offer yours.",
-      "description": "Caring for a garden, not landscaping, building or felling trees. Repairs are home-repair, and cleaning is home-cleaning.",
-      "status": "beta",
-      "icon": "plant",
-      "roles": [
-        {
-          "role": "gardener",
-          "listings": "offers"
-        },
-        {
-          "role": "client",
-          "listings": "requests"
-        }
-      ]
-    },
-    {
       "name": "home-repair",
       "summary": "Find someone for repairs and small jobs at home, or offer to do them.",
-      "description": "Repairs and small jobs in a home, not renovations or building work. Garden work is home-gardening, and cleaning is home-cleaning.",
+      "description": "Repairs and small jobs in a home, not renovations or building work.",
       "status": "beta",
       "icon": "wrench",
       "roles": [
@@ -121,26 +87,9 @@
       ]
     },
     {
-      "name": "stays-free",
-      "summary": "Find a free place to stay, or host a traveller.",
-      "description": "For adults only, staying for free; a bed for help is stays-work.",
-      "status": "beta",
-      "icon": "couch",
-      "roles": [
-        {
-          "role": "host",
-          "listings": "offers"
-        },
-        {
-          "role": "guest",
-          "listings": "requests"
-        }
-      ]
-    },
-    {
       "name": "stays-work",
       "summary": "Trade your help for a place to stay, or host someone to help you out.",
-      "description": "For adults only, and never childcare. A free stay with no help is stays-free, and help for a cause with no bed is volunteering.",
+      "description": "For adults only, and never childcare.",
       "status": "beta",
       "icon": "barn",
       "roles": [
@@ -184,23 +133,6 @@
         },
         {
           "role": "student",
-          "listings": "requests"
-        }
-      ]
-    },
-    {
-      "name": "volunteering",
-      "summary": "Give your time to a cause, or find volunteers for yours.",
-      "description": "For adults only, online too, and never caring for children or for people who need care. A bed for help is stays-work.",
-      "status": "beta",
-      "icon": "hand-heart",
-      "roles": [
-        {
-          "role": "organizer",
-          "listings": "offers"
-        },
-        {
-          "role": "volunteer",
           "listings": "requests"
         }
       ]
